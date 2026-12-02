@@ -66,6 +66,44 @@ export function starPoints(spikes, innerScale = 0.55) {
 
 export function drawPlayerShip(ctx, p, time) {
   const a = p.angle;
+
+  // --- readability halo -------------------------------------------------
+  // In a dense swarm the ship must be findable in a fraction of a
+  // second: a soft cyan bloom under the hull, a pulsing locator ring,
+  // and a short aim chevron showing exactly where the guns point.
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const halo = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, 46);
+  halo.addColorStop(0, 'rgba(120,240,255,0.34)');
+  halo.addColorStop(0.55, 'rgba(55,230,255,0.13)');
+  halo.addColorStop(1, 'rgba(55,230,255,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, 46, 0, TAU);
+  ctx.fill();
+  const ringR = 27 + Math.sin(time * 6) * 2.2;
+  ctx.globalAlpha = 0.9;
+  neonRing(ctx, p.x, p.y, ringR, '#aef7ff', 2, false);
+  ctx.globalAlpha = 0.35;
+  neonRing(ctx, p.x, p.y, ringR + 6, '#37e6ff', 1.2, false);
+  ctx.globalAlpha = 1;
+  // Aim chevron + reticle dot, 52–96 px ahead of the nose.
+  const ax = p.x + Math.cos(a) * 52;
+  const ay = p.y + Math.sin(a) * 52;
+  ctx.strokeStyle = 'rgba(174,247,255,0.85)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(ax + Math.cos(a) * 10, ay + Math.sin(a) * 10);
+  ctx.lineTo(ax + Math.cos(a + 2.6) * 9, ay + Math.sin(a + 2.6) * 9);
+  ctx.moveTo(ax + Math.cos(a) * 10, ay + Math.sin(a) * 10);
+  ctx.lineTo(ax + Math.cos(a - 2.6) * 9, ay + Math.sin(a - 2.6) * 9);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.beginPath();
+  ctx.arc(p.x + Math.cos(a) * 96, p.y + Math.sin(a) * 96, 2.2, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+
   ctx.save();
   ctx.translate(p.x, p.y);
   ctx.rotate(a);
@@ -247,6 +285,83 @@ export function drawMini(ctx, e) {
   neonPoly(ctx, e.x, e.y, e.radius, e.angle, regularPoints(3), e.color, 0.25, 1.8);
 }
 
+export function drawShatterer(ctx, e) {
+  // A hulking lime crystal: a big outer hexagon cradling five shard
+  // triangles that visibly strain outward as its hull cracks. The
+  // crack lines deepen with damage so the imminent split is readable.
+  const crack = 1 - e.hp / e.maxHp;
+  neonPoly(ctx, e.x, e.y, e.radius, e.spin * 0.5, regularPoints(6), e.color, 0.13, 3);
+  for (let i = 0; i < 5; i++) {
+    const a = e.spin + (i / 5) * TAU;
+    const r = e.radius * (0.42 + crack * 0.22);
+    const sx = e.x + Math.cos(a) * r;
+    const sy = e.y + Math.sin(a) * r;
+    neonPoly(ctx, sx, sy, e.radius * 0.34, a, [[0, 1.3], [2.5, 0.55], [-2.5, 0.55]], '#ecfccb', 0.2, 1.8);
+  }
+  if (crack > 0.25) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let i = 0; i < 3; i++) {
+      const a = e.spin * 1.7 + i * 2.1;
+      ctx.moveTo(e.x, e.y);
+      ctx.lineTo(e.x + Math.cos(a) * e.radius * 0.85, e.y + Math.sin(a) * e.radius * 0.85);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+  neonRing(ctx, e.x, e.y, e.radius * 0.2, '#ffffff', 1.6, true);
+}
+
+export function drawShard(ctx, e) {
+  // A sliver of the shatterer: a long needle triangle trailing sparks.
+  neonPoly(ctx, e.x, e.y, e.radius, e.angle, [[0, 1.7], [2.7, 0.4], [-2.7, 0.4]], e.color, 0.3, 1.8);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.strokeStyle = 'rgba(217,249,157,0.55)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(e.x - Math.cos(e.angle) * e.radius * 1.2, e.y - Math.sin(e.angle) * e.radius * 1.2);
+  ctx.lineTo(e.x - Math.cos(e.angle) * e.radius * 2.6, e.y - Math.sin(e.angle) * e.radius * 2.6);
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function drawLancer(ctx, e) {
+  // The lancer is a long pale dart with a rail barrel. While it aims,
+  // a thin red sight-line snaps onto the player and brightens; the
+  // muzzle charges white-hot in the final frames before the bolt.
+  if (e.state === 'aim') {
+    const t = Math.min(1, e.stateTime / 0.65);
+    ctx.save();
+    ctx.globalAlpha = 0.25 + t * 0.65;
+    ctx.strokeStyle = t > 0.8 ? '#ffffff' : '#ff3860';
+    ctx.lineWidth = t > 0.8 ? 2.2 : 1.3;
+    ctx.setLineDash([10, 6]);
+    ctx.beginPath();
+    ctx.moveTo(e.x, e.y);
+    ctx.lineTo(e.aimX, e.aimY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 0.5 + t * 0.5;
+    neonRing(ctx, e.aimX, e.aimY, 10 - t * 4, '#ff3860', 1.6, false);
+    ctx.restore();
+  }
+  const charging = e.state === 'aim' && e.stateTime > 0.5;
+  neonPoly(ctx, e.x, e.y, e.radius, e.angle, [[0, 1.55], [2.2, 0.62], [Math.PI, 0.42], [-2.2, 0.62]], charging ? '#ffffff' : e.color, 0.2, 2.2);
+  // Rail barrel extending past the nose.
+  const bx = e.x + Math.cos(e.angle) * e.radius * 1.9;
+  const by = e.y + Math.sin(e.angle) * e.radius * 1.9;
+  ctx.beginPath();
+  ctx.moveTo(e.x + Math.cos(e.angle) * e.radius * 0.5, e.y + Math.sin(e.angle) * e.radius * 0.5);
+  ctx.lineTo(bx, by);
+  ctx.strokeStyle = e.color;
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+  neonRing(ctx, e.x, e.y, e.radius * 0.3, '#ff3860', 1.4, true);
+}
+
 // --- projectiles & pickups ------------------------------------------------
 
 export function drawPlayerBullet(ctx, b) {
@@ -267,6 +382,27 @@ export function drawPlayerBullet(ctx, b) {
 }
 
 export function drawEnemyBullet(ctx, b, time) {
+  // Lancer bolts are elongated white-hot streaks, unmistakable next
+  // to the round pulsing orbs everything else fires.
+  if (b.bolt) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255,56,96,0.5)';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(b.x - b.vx * 0.045, b.y - b.vy * 0.045);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(b.x - b.vx * 0.035, b.y - b.vy * 0.035);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
   // Enemy orbs pulse so they read as hazards against the particle noise.
   const r = b.radius * (1 + 0.18 * Math.sin(time * 14 + b.seed));
   ctx.save();

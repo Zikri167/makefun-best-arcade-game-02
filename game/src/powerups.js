@@ -9,6 +9,7 @@
 import { TAU, dist } from './vec.js';
 import { drawPowerup } from './render.js';
 import { WEAPON_INFO } from './weapons.js';
+import { bombCapacity } from './upgrades.js';
 
 export const POWERUP_DEFS = {
   spread:   { letter: 'S', color: '#ff4fd8', label: 'SPREAD ×5' },
@@ -75,7 +76,7 @@ export function applyPowerup(G, pu) {
     G.audio.powerup();
     G.particles.shockwave(p.x, p.y, pu.color, 80, 0.35, 2.5);
   } else if (pu.kind === 'bomb') {
-    G.bombs = Math.min(5, G.bombs + 1);
+    G.bombs = Math.min(bombCapacity(G), G.bombs + 1);
     G.audio.powerup();
   } else if (pu.kind === 'life') {
     p.lives = Math.min(6, p.lives + 1);

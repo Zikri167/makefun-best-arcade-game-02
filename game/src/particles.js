@@ -19,6 +19,29 @@ export class ParticleSystem {
     this.shockwaves = [];  // expanding rings
     this.floaters = [];    // floating score / announcement text
     this.trails = [];      // fading motion-trail ghosts
+    this.bolts = [];       // chain-lightning arcs (jagged polylines)
+  }
+
+  // A jagged lightning arc between two points. Segment midpoints are
+  // displaced perpendicular to the line with seeded jitter, so the
+  // same seed always draws the same bolt.
+  bolt(x1, y1, x2, y2, color = '#c4b5fd') {
+    const rng = this.rng;
+    const segments = 7;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    const points = [{ x: x1, y: y1 }];
+    for (let i = 1; i < segments; i++) {
+      const t = i / segments;
+      const off = rng.range(-1, 1) * 16 * Math.sin(t * Math.PI);
+      points.push({ x: x1 + dx * t + nx * off, y: y1 + dy * t + ny * off });
+    }
+    points.push({ x: x2, y: y2 });
+    this.bolts.push({ points, color, life: 0.16, maxLife: 0.16 });
+    if (this.bolts.length > 24) this.bolts.shift();
   }
 
   _push(p) {
@@ -172,6 +195,10 @@ export class ParticleSystem {
       t.life -= dt;
       if (t.life <= 0) this.trails.splice(i, 1);
     }
+    for (let i = this.bolts.length - 1; i >= 0; i--) {
+      this.bolts[i].life -= dt;
+      if (this.bolts[i].life <= 0) this.bolts.splice(i, 1);
+    }
   }
 
   draw(ctx) {
@@ -235,6 +262,19 @@ export class ParticleSystem {
         ctx.beginPath();
         ctx.moveTo(p.x, p.y);
         ctx.lineTo(p.x - p.vx * 0.028, p.y - p.vy * 0.028);
+        ctx.stroke();
+      }
+    }
+    // Lightning arcs: bright core over a soft violet halo.
+    for (const b of this.bolts) {
+      const fade = clamp(b.life / b.maxLife, 0, 1);
+      for (const pass of [[5, 0.28], [2, 0.95]]) {
+        ctx.globalAlpha = fade * pass[1];
+        ctx.strokeStyle = pass[0] === 2 ? '#ffffff' : b.color;
+        ctx.lineWidth = pass[0];
+        ctx.beginPath();
+        ctx.moveTo(b.points[0].x, b.points[0].y);
+        for (let i = 1; i < b.points.length; i++) ctx.lineTo(b.points[i].x, b.points[i].y);
         ctx.stroke();
       }
     }

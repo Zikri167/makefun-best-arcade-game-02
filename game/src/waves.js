@@ -15,14 +15,19 @@ export function isBossWave(wave) {
 }
 
 // Which enemy types may appear at a given wave, with weights.
+// Waves 1–2 are a gentle on-ramp (chasers, then a few weavers); the
+// shatterer and lancer join from wave 4 so the first draft (after
+// wave 2) is already in hand when the new threats arrive.
 function compositionFor(wave) {
   const table = [
     ['chaser', 30],
-    ['weaver', wave >= 2 ? 16 : 0],
+    ['weaver', wave >= 2 ? (wave === 2 ? 7 : 16) : 0],
     ['splitter', wave >= 3 ? 10 : 0],
     ['shooter', wave >= 3 ? 9 : 0],
     ['dasher', wave >= 4 ? 9 : 0],
-    ['orbiter', wave >= 5 ? 8 : 0],
+    ['lancer', wave >= 4 ? 7 : 0],
+    ['shatterer', wave >= 4 ? 6 : 0],
+    ['orbiter', wave >= 6 ? 8 : 0],
     ['mine', wave >= 6 ? 5 : 0],
     ['carrier', wave >= 7 ? 4 : 0],
   ];
@@ -34,13 +39,30 @@ function pickType(G) {
 }
 
 // Total bodies budgeted for a wave (formations spend from this pool).
+// The first two waves are deliberately light so a new pilot learns
+// movement, aim and geom routing before the arena fills up.
 export function waveBudget(wave) {
+  if (wave === 1) return 9;
+  if (wave === 2) return 15;
   return Math.round(9 + wave * 4.2 + Math.pow(wave, 1.35));
 }
 
 // Concurrent-enemy ceiling so the arena stays playable, not a slideshow.
 export function concurrencyCap(wave) {
+  if (wave === 1) return 6;
+  if (wave === 2) return 9;
   return Math.min(58, 14 + wave * 4);
+}
+
+// Mid-wave events, scheduled once per qualifying wave:
+//   GEOM RUSH    (waves 4, 9, 14, …) — geom rain, double chain gain,
+//                frozen chain decay: a pure scoring window.
+//   VORTEX SURGE (waves 7, 12, 17, …) — a gravity well knots hostiles
+//                and geoms into a swirling target for 10 seconds.
+export function eventForWave(wave) {
+  if (wave % 5 === 4) return 'rush';
+  if (wave >= 7 && wave % 5 === 2) return 'surge';
+  return null;
 }
 
 // --- formations -----------------------------------------------------------
@@ -135,13 +157,17 @@ export class WaveDirector {
     this.budgetLeft = 0;
     this.formationTimer = 0;
     this.active = false;
+    this.eventTimer = -1;   // counts down to the mid-wave event
+    this.eventKind = null;
   }
 
   startWave(G, wave) {
     this.queue = [];
     this.budgetLeft = isBossWave(wave) ? 0 : waveBudget(wave);
-    this.formationTimer = 0.4;
+    this.formationTimer = wave <= 2 ? 1.2 : 0.4;
     this.active = true;
+    this.eventKind = isBossWave(wave) ? null : eventForWave(wave);
+    this.eventTimer = this.eventKind ? 11 : -1;
     // Snakes join from wave 6 as a special set-piece.
     if (wave >= 6 && !isBossWave(wave)) {
       const snakes = wave >= 11 ? 2 : 1;
@@ -176,6 +202,27 @@ export class WaveDirector {
         });
       }
     }
+    // Set-pieces guarantee the new archetypes are met on schedule:
+    // a shatterer anchors wave 4+, lancers take the flanks from 5+.
+    if (wave >= 4 && !isBossWave(wave)) {
+      this.queue.push({
+        delay: 5,
+        type: 'shatterer',
+        x: G.rng.range(220, ARENA_W - 220),
+        y: 80,
+      });
+    }
+    if (wave >= 5 && !isBossWave(wave)) {
+      const lancers = wave >= 11 ? 2 : 1;
+      for (let i = 0; i < lancers; i++) {
+        this.queue.push({
+          delay: 4 + i * 5,
+          type: 'lancer',
+          x: i % 2 === 0 ? 70 : ARENA_W - 70,
+          y: G.rng.range(140, ARENA_H - 140),
+        });
+      }
+    }
   }
 
   remaining(G) {
@@ -199,14 +246,21 @@ export class WaveDirector {
     if (this.budgetLeft > 0 && this.formationTimer <= 0) {
       const alive = enemyCount(G) + this.queue.length;
       if (alive < concurrencyCap(G.wave)) {
-        const size = Math.min(this.budgetLeft, G.rng.int(6, 11) + Math.floor(G.wave * 0.7));
+        const size = G.wave <= 2
+          ? Math.min(this.budgetLeft, G.rng.int(3, 5))
+          : Math.min(this.budgetLeft, G.rng.int(6, 11) + Math.floor(G.wave * 0.7));
         const formation = G.rng.pick(FORMATIONS);
         formation(G, this.queue, size);
         this.budgetLeft -= size;
-        this.formationTimer = G.rng.range(2.4, 3.8);
+        this.formationTimer = G.wave <= 2 ? G.rng.range(3.2, 4.6) : G.rng.range(2.4, 3.8);
       } else {
         this.formationTimer = 0.8;
       }
+    }
+    // Fire the scheduled mid-wave event once the fight is underway.
+    if (this.eventTimer > 0) {
+      this.eventTimer -= dt;
+      if (this.eventTimer <= 0 && G.startEvent) G.startEvent(this.eventKind);
     }
   }
 

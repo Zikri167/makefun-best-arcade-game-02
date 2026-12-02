@@ -1,4 +1,4 @@
-// main.ts — deterministic build harness for NEON VORTEX II — OVERDRIVE.
+// main.ts — deterministic build harness for NEON VORTEX III — VORTEX PROTOCOL.
 //
 // Validates the platform caps (index.html size, game/ entry and byte
 // totals, screenshot count and sizes), copies game/ and screenshots/

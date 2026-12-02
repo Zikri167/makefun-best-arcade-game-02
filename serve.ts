@@ -48,6 +48,6 @@ const server = createServer((req, res) => {
 });
 
 server.listen(port, () => {
-  console.log('NEON VORTEX II preview at http://localhost:' + port + '/');
-  console.log('screenshot scenes: ?shot=title|wave|boss|gameover&seed=7');
+  console.log('NEON VORTEX III preview at http://localhost:' + port + '/');
+  console.log('screenshot scenes: ?shot=title|wave|upgrade|boss|gameover&seed=7');
 });

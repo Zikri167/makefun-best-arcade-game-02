@@ -14,6 +14,7 @@ const GAME_KEYS = new Set([
   'KeyI', 'KeyJ', 'KeyK', 'KeyL',
   'Space', 'ShiftLeft', 'ShiftRight',
   'KeyB', 'KeyE', 'KeyP', 'KeyR', 'KeyM', 'Enter',
+  'Digit1', 'Digit2', 'Digit3',
 ]);
 
 export class Input {
@@ -22,6 +23,7 @@ export class Input {
     this.keys = new Set();       // currently held key codes
     this.pressed = new Set();    // edge-triggered, consumed by the sim
     this.mouse = { x: 640, y: 300, down: false, rightDown: false, movedAt: -10 };
+    this.clickedAt = null;       // last left-click point (draft cards)
     this.time = 0;               // seconds, advanced by the game loop
     this.anyGesture = false;     // first interaction unlocks audio
     this._attach();
@@ -52,7 +54,14 @@ export class Input {
     });
     canvas.addEventListener('mousedown', (ev) => {
       this.anyGesture = true;
-      if (ev.button === 0) this.mouse.down = true;
+      if (ev.button === 0) {
+        this.mouse.down = true;
+        const rect = canvas.getBoundingClientRect();
+        this.clickedAt = {
+          x: ((ev.clientX - rect.left) / rect.width) * 1280,
+          y: ((ev.clientY - rect.top) / rect.height) * 800,
+        };
+      }
       if (ev.button === 2) { this.mouse.rightDown = true; this.pressed.add('MouseRight'); }
     });
     window.addEventListener('mouseup', (ev) => {
@@ -71,6 +80,8 @@ export class Input {
         x: ((t.clientX - rect.left) / rect.width) * 1280,
         y: ((t.clientY - rect.top) / rect.height) * 800,
       };
+      // A tap also counts as a click so draft cards work on touch.
+      this.clickedAt = { x: this.touch.x, y: this.touch.y };
       ev.preventDefault();
     }, { passive: false });
     canvas.addEventListener('touchmove', (ev) => {

@@ -37,10 +37,17 @@ export class AudioEngine {
     this.master.connect(comp);
     comp.connect(this.ctx.destination);
     // Pre-render one second of white noise for explosion bursts.
+    // A tiny local LCG keeps even the noise buffer reproducible —
+    // no unseeded randomness anywhere in the game.
     const len = this.ctx.sampleRate;
     this.noiseBuffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
     const data = this.noiseBuffer.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    let lcg = 0x2545f491;
+    for (let i = 0; i < len; i++) {
+      lcg = (Math.imul(lcg, 1664525) + 1013904223) >>> 0;
+      data[i] = (lcg / 4294967296) * 2 - 1;
+    }
+    this._noiseCursor = 0;
   }
 
   get ready() {
@@ -91,7 +98,8 @@ export class AudioEngine {
     src.connect(filter);
     filter.connect(gain);
     gain.connect(this.master);
-    src.start(t0, Math.random() * 0.5);
+    this._noiseCursor = ((this._noiseCursor || 0) + 0.137) % 0.5;
+    src.start(t0, this._noiseCursor);
     src.stop(t0 + dur + 0.02);
   }
 
@@ -121,6 +129,51 @@ export class AudioEngine {
 
   enemyShoot() {
     this._tone({ type: 'triangle', from: 420, to: 180, dur: 0.09, vol: 0.045 });
+  }
+
+  // Lancer railgun: a rising charge whine, then a crack.
+  lancerCharge() {
+    this._tone({ type: 'sawtooth', from: 300, to: 1600, dur: 0.6, vol: 0.05 });
+  }
+
+  lancerFire() {
+    this._noise({ dur: 0.14, vol: 0.16, from: 5200, to: 900, type: 'highpass' });
+    this._tone({ type: 'square', from: 1800, to: 240, dur: 0.12, vol: 0.09 });
+  }
+
+  // ARC CONDUCTOR chain lightning.
+  zap() {
+    this._noise({ dur: 0.1, vol: 0.1, from: 6000, to: 2000, type: 'bandpass' });
+    this._tone({ type: 'sawtooth', from: 2400, to: 700, dur: 0.08, vol: 0.05 });
+  }
+
+  // Multiplier milestone fanfare.
+  milestone() {
+    const notes = [659, 880, 1108, 1318];
+    notes.forEach((f, i) => this._tone({ type: 'triangle', from: f, dur: 0.16, vol: 0.1, delay: i * 0.06 }));
+  }
+
+  // Mid-wave event stingers.
+  eventSting(kind) {
+    if (kind === 'rush') {
+      const notes = [523, 659, 784, 1046, 784, 1046];
+      notes.forEach((f, i) => this._tone({ type: 'square', from: f, dur: 0.11, vol: 0.07, delay: i * 0.07 }));
+    } else {
+      this._tone({ type: 'sawtooth', from: 120, to: 480, dur: 0.7, vol: 0.1 });
+      this._noise({ dur: 0.7, vol: 0.08, from: 400, to: 2400, type: 'bandpass' });
+    }
+  }
+
+  // Draft screen: a soft deal shuffle, then a bright pick chord.
+  draftOpen() {
+    this._noise({ dur: 0.18, vol: 0.06, from: 3000, to: 1200, type: 'bandpass' });
+    this._tone({ type: 'triangle', from: 392, to: 587, dur: 0.2, vol: 0.08, delay: 0.05 });
+  }
+
+  draftPick() {
+    const notes = [523, 784, 1046, 1568];
+    notes.forEach((f, i) => this._tone({ type: 'triangle', from: f, dur: 0.22, vol: 0.11, delay: i * 0.05 }));
+    this._noise({ dur: 0.25, vol: 0.05, from: 5000, to: 2000, type: 'highpass', delay: 0.08 });
   }
 
   playerHit() {

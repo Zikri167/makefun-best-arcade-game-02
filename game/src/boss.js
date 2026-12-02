@@ -1,4 +1,4 @@
-// boss.js — VORTEX CORE MK-II, the multi-phase boss fought every 5 waves.
+// boss.js — VORTEX CORE MK-III, the multi-phase boss fought every 5 waves.
 //
 // The Core is a huge rotating reactor that patrols the upper arena:
 //   Phase 1 (100–66% HP): radial orb bursts + chaser spawns.
@@ -15,10 +15,12 @@ import { spawnEnemy } from './enemies.js';
 import { spawnGeoms } from './geoms.js';
 import { addScore } from './hud.js';
 
-export const BOSS_NAME = 'VORTEX CORE MK-II';
+export const BOSS_NAME = 'VORTEX CORE MK-III';
 
 export function createBoss(G, wave) {
-  const hp = 420 + wave * 55;
+  // Tuned so the wave-5 Core falls to a two-draft build in a fair
+  // fight; later Cores still scale into real endurance tests.
+  const hp = 330 + wave * 44;
   return {
     x: ARENA_W / 2,
     y: 190,
@@ -160,7 +162,7 @@ export function updateBoss(G, dt) {
   if (boss.radialTimer <= 0) {
     if (boss.phase === 1) {
       boss.radialTimer = 2.3;
-      radialBurst(G, boss, 18, 148, '#ff2e88');
+      radialBurst(G, boss, 16, 142, '#ff2e88');
     } else if (boss.phase === 2) {
       boss.radialTimer = 3.1;
       // Double burst: a fast outer ring chased by a slower inner one.
@@ -226,6 +228,9 @@ export function damageBoss(G, dmg, hitX, hitY) {
   if (boss.hp <= 0) {
     boss.hp = 0;
     boss.deathTimer = 0;
+    // The killing blow freezes time hard before the death sequence.
+    G.hitStop = Math.max(G.hitStop, 0.1);
+    G.shake = Math.max(G.shake, 20);
     G.audio.bossDown();
     G.ebullets.length = 0;
   }

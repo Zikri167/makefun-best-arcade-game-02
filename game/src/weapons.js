@@ -11,6 +11,7 @@
 import { TAU, ARENA_W, ARENA_H, angleTo, dist, turnToward, distToSegment } from './vec.js';
 import { drawPlayerBullet, drawEnemyBullet, drawMissile, drawLaserBeam } from './render.js';
 import { damageEnemy, nearestEnemy } from './enemies.js';
+import { extraProjectiles, pierceCount, bulletDamage, fireRateMul } from './upgrades.js';
 
 export const WEAPON_INFO = {
   twin:     { name: 'TWIN CANNON', rate: 7.5,  color: '#37e6ff' },
@@ -29,7 +30,9 @@ function spawnBullet(G, x, y, angle, color) {
     vx: Math.cos(angle) * BULLET_SPEED,
     vy: Math.sin(angle) * BULLET_SPEED,
     radius: 4,
-    damage: 1,
+    damage: bulletDamage(G),
+    pierceLeft: pierceCount(G),
+    hitIds: null, // lazily allocated Set once a piercing bullet connects
     color,
     life: BULLET_LIFE,
   });
@@ -49,31 +52,43 @@ function fireVolley(G) {
   const nx = p.x + Math.cos(a) * 16;
   const ny = p.y + Math.sin(a) * 16;
   const info = WEAPON_INFO[G.weapon];
+  const extra = extraProjectiles(G);
   G.audio.shoot(G.weapon);
   switch (G.weapon) {
     case 'twin': {
-      const px = Math.cos(a + Math.PI / 2) * 7;
-      const py = Math.sin(a + Math.PI / 2) * 7;
-      spawnBullet(G, nx + px, ny + py, a, info.color);
-      spawnBullet(G, nx - px, ny - py, a, info.color);
+      // SPLIT CANNON stacks add outer parallel barrels.
+      const lanes = 1 + extra;
+      for (let lane = 0; lane < lanes; lane++) {
+        const off = 7 + lane * 8;
+        const px = Math.cos(a + Math.PI / 2) * off;
+        const py = Math.sin(a + Math.PI / 2) * off;
+        spawnBullet(G, nx + px, ny + py, a, info.color);
+        spawnBullet(G, nx - px, ny - py, a, info.color);
+      }
       muzzle(G, nx, ny, a, info.color);
       break;
     }
     case 'spread': {
-      for (let i = -2; i <= 2; i++) {
+      const half = 2 + extra;
+      for (let i = -half; i <= half; i++) {
         spawnBullet(G, nx, ny, a + i * 0.13, info.color);
       }
       muzzle(G, nx, ny, a, info.color);
       break;
     }
     case 'rapid': {
-      const jitter = G.rng.range(-0.035, 0.035);
-      spawnBullet(G, nx, ny, a + jitter, info.color);
+      const count = 1 + extra;
+      for (let i = 0; i < count; i++) {
+        const jitter = G.rng.range(-0.035, 0.035) + (i - (count - 1) / 2) * 0.045;
+        spawnBullet(G, nx, ny, a + jitter, info.color);
+      }
       muzzle(G, nx, ny, a, info.color);
       break;
     }
     case 'missiles': {
-      for (const side of [-1, 1]) {
+      const sides = [-1, 1];
+      for (let i = 0; i < extra; i++) sides.push(i % 2 === 0 ? -0.45 : 0.45);
+      for (const side of sides) {
         const ma = a + side * 0.5;
         G.missiles.push({
           x: p.x + Math.cos(a + side * Math.PI / 2) * 10,
@@ -121,8 +136,8 @@ function updateLaser(G, dt, firing) {
     y2 = y1 + Math.sin(a) * t;
     if (x2 < 6 || x2 > ARENA_W - 6 || y2 < 6 || y2 > ARENA_H - 6) break;
   }
-  G.laserBeam = { x1, y1, x2, y2, width: 5 };
-  const dps = 26;
+  G.laserBeam = { x1, y1, x2, y2, width: 5 + extraProjectiles(G) * 2 };
+  const dps = 26 * bulletDamage(G) * (1 + extraProjectiles(G) * 0.25);
   const dmg = dps * dt;
   // Damage enemies whose centre is within beam width of the segment.
   for (const e of G.enemies) {
@@ -150,7 +165,7 @@ export function updateWeapons(G, dt, firing) {
   if (p.alive && firing) {
     p.fireTimer -= dt;
     if (p.fireTimer <= 0) {
-      p.fireTimer = Math.max(p.fireTimer + 1 / info.rate, 0);
+      p.fireTimer = Math.max(p.fireTimer + 1 / (info.rate * fireRateMul(G)), 0);
       fireVolley(G);
     }
   } else {
@@ -171,12 +186,22 @@ export function updateWeapons(G, dt, firing) {
     let consumed = false;
     for (const e of G.enemies) {
       if (e.dead || e.spawnIn > 0) continue;
+      if (b.hitIds && b.hitIds.has(e.id)) continue;
       const rr = e.radius + b.radius;
       const dx = e.x - b.x;
       const dy = e.y - b.y;
       if (dx * dx + dy * dy < rr * rr) {
         damageEnemy(G, e, b.damage, Math.atan2(b.vy, b.vx));
-        consumed = true;
+        if (b.pierceLeft > 0) {
+          // PIERCING ROUNDS: the bullet survives, remembers this
+          // victim, and hunts the next hull behind it.
+          b.pierceLeft--;
+          if (!b.hitIds) b.hitIds = new Set();
+          b.hitIds.add(e.id);
+          G.particles.burst(b.x, b.y, '#5dffc8', 3, Math.atan2(b.vy, b.vx), 0.5, 140);
+        } else {
+          consumed = true;
+        }
         break;
       }
     }
@@ -240,16 +265,17 @@ export function updateWeapons(G, dt, firing) {
 
 function detonateMissile(G, m) {
   const R = 74;
+  const splash = 2 + bulletDamage(G);
   G.particles.explode(m.x, m.y, '#ffb347', 1.1);
   G.grid.applyImpulse(m.x, m.y, 140, 170);
   G.audio.explosion(1.1);
   G.shake = Math.max(G.shake, 4);
   for (const e of G.enemies) {
     if (e.dead || e.spawnIn > 0) continue;
-    if (dist(m.x, m.y, e.x, e.y) < R + e.radius) damageEnemy(G, e, 3, angleTo(m.x, m.y, e.x, e.y));
+    if (dist(m.x, m.y, e.x, e.y) < R + e.radius) damageEnemy(G, e, splash, angleTo(m.x, m.y, e.x, e.y));
   }
   if (G.boss && !G.boss.dead && dist(m.x, m.y, G.boss.x, G.boss.y) < R + G.boss.radius) {
-    G.damageBoss(3, m.x, m.y);
+    G.damageBoss(splash, m.x, m.y);
   }
 }
 

@@ -8,6 +8,7 @@
 
 import { ARENA_W, ARENA_H, clamp, angleTo, clampToArena } from './vec.js';
 import { drawPlayerShip } from './render.js';
+import { dashCooldownFor, dashSpeedMul, shipSpeedMul } from './upgrades.js';
 
 export const PLAYER_RADIUS = 13;
 export const DASH_COOLDOWN = 1.15;
@@ -75,9 +76,10 @@ export function updatePlayer(G, dt, control) {
   p.angle = control.aimAngle;
 
   // Dash trigger: burst along the move axis if held, else along aim.
+  // PHASE THRUSTERS shorten the recharge and lengthen the burst.
   if (control.dash && p.dashCooldown <= 0 && p.dashTime <= 0) {
-    p.dashTime = DASH_TIME;
-    p.dashCooldown = DASH_COOLDOWN;
+    p.dashTime = DASH_TIME * dashSpeedMul(G);
+    p.dashCooldown = dashCooldownFor(G);
     if (control.moveX !== 0 || control.moveY !== 0) {
       p.dashDirX = control.moveX;
       p.dashDirY = control.moveY;
@@ -89,11 +91,11 @@ export function updatePlayer(G, dt, control) {
     G.particles.shockwave(p.x, p.y, '#37e6ff', 40, 0.22, 2);
   }
 
-  const ACCEL = 2400;
-  const MAX_SPEED = 340;
+  const ACCEL = 2400 * shipSpeedMul(G);
+  const MAX_SPEED = 340 * shipSpeedMul(G);
   if (p.dashTime > 0) {
     p.dashTime -= dt;
-    const dashSpeed = 1050;
+    const dashSpeed = 1050 * dashSpeedMul(G);
     p.vx = p.dashDirX * dashSpeed;
     p.vy = p.dashDirY * dashSpeed;
     // Dense afterimages make the dash read clearly in still frames.
@@ -189,6 +191,8 @@ export function aimAngleFromPlayer(G, x, y) {
   return angleTo(G.player.x, G.player.y, x, y);
 }
 
-export function dashReadyFraction(p) {
-  return clamp(1 - p.dashCooldown / DASH_COOLDOWN, 0, 1);
+export function dashReadyFraction(G) {
+  const p = G.player || G;
+  const total = G.player ? dashCooldownFor(G) : DASH_COOLDOWN;
+  return clamp(1 - p.dashCooldown / total, 0, 1);
 }

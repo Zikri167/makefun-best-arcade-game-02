@@ -1,13 +1,17 @@
 // main.js — boot, game-state machine, fixed-step loop and collisions.
 //
-// NEON VORTEX II — OVERDRIVE is a twin-stick arena shooter: survive
-// escalating waves of neon hostiles, vacuum up geoms to raise the score
-// multiplier, grab weapon capsules, dash through danger and shatter the
-// Vortex Core every fifth wave. This module owns the central game state
-// object (G) that every system reads and writes, resolves player input
-// into control intents, runs the simulation at a fixed 60 Hz, and draws
-// the layered frame: warping grid, pickups, enemies, boss, projectiles,
-// ship, particles, HUD and screen overlays.
+// NEON VORTEX III — VORTEX PROTOCOL is a twin-stick arena shooter with
+// a build-drafting core: survive escalating waves of neon hostiles,
+// vacuum up geoms to raise the score multiplier, and every second wave
+// draft one of three stacking upgrades (twelve in the pool) that bend
+// the run toward a build. Shatterers burst into needle shards, lancers
+// paint railgun sight-lines, mid-wave events rain geoms or knot the
+// arena into a gravity well, and the Vortex Core still waits every
+// fifth wave. This module owns the central game state object (G) that
+// every system reads and writes, resolves player input into control
+// intents, runs the simulation at a fixed 60 Hz, and draws the layered
+// frame: warping grid, pickups, enemies, boss, projectiles, ship,
+// particles, HUD, draft cards and screen overlays.
 
 import { Rng, seedFromString } from './rng.js';
 import { ARENA_W, ARENA_H, clamp, dist, angleTo } from './vec.js';
@@ -20,13 +24,14 @@ import { updateEnemies, drawEnemies, killEnemy, nearestEnemy, spawnEnemy } from 
 import { createBoss, updateBoss, drawBoss, damageBoss as bossDamage } from './boss.js';
 import { updateWeapons, drawWeapons, leadAngle } from './weapons.js';
 import { updatePowerups, drawPowerups } from './powerups.js';
-import { updateGeoms, drawGeoms } from './geoms.js';
+import { updateGeoms, drawGeoms, spawnGeoms } from './geoms.js';
 import { WaveDirector, isBossWave } from './waves.js';
-import { drawHUD, drawOverlays, drawTitleScreen, drawPauseScreen, drawGameOverScreen } from './hud.js';
+import { drawHUD, drawOverlays, drawTitleScreen, drawPauseScreen, drawGameOverScreen, drawDraftScreen } from './hud.js';
+import { createUpgradeState, draftDueAfterWave, openDraft, updateDraft, updateShieldRegen } from './upgrades.js';
 import { parseShotParams, stageShot } from './shots.js';
 
 const STEP = 1 / 60;
-const BEST_KEY = 'neon-vortex-ii-best';
+const BEST_KEY = 'neon-vortex-iii-best';
 
 // --- canvas ---------------------------------------------------------------
 const canvas = document.getElementById('game');
@@ -55,7 +60,13 @@ const G = {
   powerups: [],
   boss: null,
   director: new WaveDirector(),
-  state: 'title',        // title | playing | warning | paused | gameover
+  upgrades: createUpgradeState(),
+  draft: null,           // open draft cards while state === 'draft'
+  pendingDraft: false,   // a draft is owed when the inter-wave timer ends
+  event: null,           // active mid-wave event {kind, timer, spawnTimer}
+  well: null,            // VORTEX SURGE gravity well {x, y, timer}
+  milestoneShown: 0,     // highest multiplier milestone bannered this chain
+  state: 'title',        // title | playing | warning | draft | paused | gameover
   time: 0,
   wave: 1,
   score: 0,
@@ -119,7 +130,14 @@ G.startRun = function startRun() {
   G.powerups = [];
   G.boss = null;
   G.bossInvuln = false;
+  G.upgrades = createUpgradeState();
+  G.draft = null;
+  G.pendingDraft = false;
+  G.event = null;
+  G.well = null;
+  G.milestoneShown = 0;
   G.player = createPlayer();
+  G.player.shield = true; // a learning shield for the gentle opening waves
   G.score = 0;
   G.newBest = false;
   G.chain = 0;
@@ -161,7 +179,7 @@ G.beginWave = function beginWave(wave) {
 G.beginBossFight = function beginBossFight() {
   G.state = 'playing';
   G.boss = createBoss(G, G.wave);
-  G.bannerText = 'VORTEX CORE MK-II';
+  G.bannerText = 'VORTEX CORE MK-III';
   G.bannerColor = '#ff4fd8';
   G.bannerTimer = 2.2;
   G.director.active = false;
@@ -170,10 +188,80 @@ G.beginBossFight = function beginBossFight() {
 G.onBossDefeated = function onBossDefeated() {
   G.boss = null;
   G.nextWaveTimer = 1.8;
+  G.pendingDraft = draftDueAfterWave(G.wave, true);
   G.bannerText = 'CORE SHATTERED!';
   G.bannerColor = '#ffe14d';
   G.bannerTimer = 2.2;
 };
+
+// Mid-wave events, fired by the wave director on schedule.
+G.startEvent = function startEvent(kind) {
+  if (!kind || G.state !== 'playing') return;
+  if (kind === 'rush') {
+    G.event = { kind: 'rush', timer: 12, spawnTimer: 0 };
+    G.bannerText = 'GEOM RUSH!';
+    G.bannerColor = '#5dff7a';
+    G.bannerTimer = 2.0;
+  } else {
+    // Place the well away from the ship so it reads as a hazard to
+    // orbit, not an instant trap.
+    let wx = G.rng.range(240, ARENA_W - 240);
+    let wy = G.rng.range(180, ARENA_H - 180);
+    if (dist(wx, wy, G.player.x, G.player.y) < 260) {
+      wx = ARENA_W - wx;
+      wy = ARENA_H - wy;
+    }
+    G.well = { x: wx, y: wy, timer: 10 };
+    G.event = { kind: 'surge', timer: 10, spawnTimer: 0 };
+    G.bannerText = 'VORTEX SURGE!';
+    G.bannerColor = '#c084fc';
+    G.bannerTimer = 2.0;
+    G.particles.shockwave(wx, wy, '#c084fc', 220, 0.6, 5);
+  }
+  G.audio.eventSting(kind);
+};
+
+function updateEvent(dt) {
+  if (!G.event) return;
+  G.event.timer -= dt;
+  if (G.event.kind === 'rush') {
+    // Geom rain: bursts of shards fall from the top of the arena.
+    G.event.spawnTimer -= dt;
+    if (G.event.spawnTimer <= 0) {
+      G.event.spawnTimer = 0.16;
+      const x = G.rng.range(60, ARENA_W - 60);
+      spawnGeoms(G, x, 30, 3);
+      for (let i = G.geoms.length - 3; i < G.geoms.length; i++) {
+        if (G.geoms[i]) { G.geoms[i].vy = G.rng.range(120, 220); G.geoms[i].vx = G.rng.range(-30, 30); }
+      }
+    }
+  } else if (G.well) {
+    // The well bends the grid and tugs the ship; hostiles and geoms
+    // are dragged in their own update loops.
+    G.well.timer -= dt;
+    G.grid.applyGravity(G.well.x, G.well.y, 3400, 340, dt);
+    const p = G.player;
+    const d = dist(p.x, p.y, G.well.x, G.well.y);
+    if (p.alive && d < 340 && d > 8) {
+      const pull = 240 * (1 - d / 340);
+      const a = angleTo(p.x, p.y, G.well.x, G.well.y);
+      G.gravityX += Math.cos(a) * pull;
+      G.gravityY += Math.sin(a) * pull;
+    }
+    if (G.rng.chance(dt * 20)) {
+      const a = G.rng.angle();
+      G.particles.burst(G.well.x + Math.cos(a) * 90, G.well.y + Math.sin(a) * 90, '#c084fc', 1, a + Math.PI / 2, 0.4, 130);
+    }
+    if (G.well.timer <= 0) {
+      G.particles.shockwave(G.well.x, G.well.y, '#c084fc', 260, 0.5, 4);
+      G.well = null;
+    }
+  }
+  if (G.event.timer <= 0) {
+    G.event = null;
+    G.well = null;
+  }
+}
 
 G.damageBoss = function damageBoss(dmg, x, y) {
   if (G.bossInvuln) {
@@ -208,10 +296,11 @@ function detonateBomb() {
   G.particles.shockwave(p.x, p.y, '#ff6b6b', 620, 0.55, 5);
   G.grid.applyImpulse(p.x, p.y, 620, 700);
   G.ebullets.length = 0;
-  // Kill everything, including splitter children spawned mid-blast.
+  // Kill everything, including splitter/shatterer children spawned
+  // mid-blast (their spawn-in grace does not save them from a bomb).
   let guard = 0;
-  while (guard++ < 4) {
-    const alive = G.enemies.filter((e) => !e.dead && e.spawnIn <= 0);
+  while (guard++ < 6) {
+    const alive = G.enemies.filter((e) => !e.dead);
     if (alive.length === 0) break;
     for (const e of alive) killEnemy(G, e, true);
   }
@@ -283,7 +372,7 @@ function simulateTitle(dt) {
       killEnemy(G, victim, false);
     }
     if (alive.length < 18) {
-      const types = ['chaser', 'weaver', 'shooter', 'orbiter', 'dasher', 'splitter', 'mini'];
+      const types = ['chaser', 'weaver', 'shooter', 'orbiter', 'dasher', 'splitter', 'mini', 'shatterer', 'lancer'];
       const spawned = spawnEnemy(G, G.rng.pick(types), G.rng.range(40, ARENA_W - 40), 40);
       spawned.spawnIn = 0;
     }
@@ -300,6 +389,8 @@ function simulatePlaying(dt, control) {
 
   if (control.bomb) detonateBomb();
 
+  updateEvent(dt);
+  updateShieldRegen(G, dt);
   updatePlayer(G, dt, control);
   updateWeapons(G, dt, control.firing);
   updateEnemies(G, dt);
@@ -311,13 +402,21 @@ function simulatePlaying(dt, control) {
   G.particles.update(dt);
   G.grid.update(dt);
 
-  // Wave flow.
+  // Wave flow: clear → (draft every second wave) → next wave.
   if (G.state === 'playing') {
     if (G.nextWaveTimer > 0) {
       G.nextWaveTimer -= dt;
-      if (G.nextWaveTimer <= 0) G.beginWave(G.wave + 1);
+      if (G.nextWaveTimer <= 0) {
+        if (G.pendingDraft) {
+          G.pendingDraft = false;
+          if (!openDraft(G)) G.beginWave(G.wave + 1);
+        } else {
+          G.beginWave(G.wave + 1);
+        }
+      }
     } else if (!isBossWave(G.wave) && G.director.isCleared(G)) {
       G.nextWaveTimer = 1.4;
+      G.pendingDraft = draftDueAfterWave(G.wave, false);
       G.bannerText = 'WAVE CLEAR!';
       G.bannerColor = '#5dff7a';
       G.bannerTimer = 1.6;
@@ -361,6 +460,10 @@ G.simulate = function simulate(dt, control) {
     case 'playing':
       simulatePlaying(dt, control);
       break;
+    case 'draft':
+      // Combat is frozen; only the cards, particles and grid breathe.
+      updateDraft(G, dt);
+      break;
     case 'gameover':
       G.gravityX = 0;
       G.gravityY = 0;
@@ -376,7 +479,7 @@ G.simulate = function simulate(dt, control) {
   const intensity = G.state === 'playing' || G.state === 'warning'
     ? clamp(Math.floor(G.wave / 3) + (G.boss ? 1 : 0), 0, 3)
     : 0;
-  G.audio.updateMusic(dt, intensity, G.state === 'playing' || G.state === 'warning' || G.state === 'title');
+  G.audio.updateMusic(dt, intensity, G.state === 'playing' || G.state === 'warning' || G.state === 'title' || G.state === 'draft');
 };
 
 // --- input resolution -------------------------------------------------------------
@@ -450,7 +553,7 @@ function seedTitleDemo() {
   G.boss = null;
   G.player = createPlayer();
   G.demoTimer = 0.6;
-  const types = ['chaser', 'weaver', 'shooter', 'orbiter', 'splitter', 'dasher', 'mini', 'chaser'];
+  const types = ['chaser', 'weaver', 'shooter', 'orbiter', 'splitter', 'dasher', 'mini', 'shatterer', 'lancer', 'chaser'];
   for (let i = 0; i < 14; i++) {
     const e = spawnEnemy(G, types[i % types.length], G.rng.range(60, ARENA_W - 60), G.rng.range(60, ARENA_H - 60));
     e.spawnIn = 0;
@@ -474,11 +577,12 @@ function render() {
   G.particles.draw(ctx);
   ctx.restore();
 
-  if (G.state === 'playing' || G.state === 'warning' || G.state === 'paused') {
+  if (G.state === 'playing' || G.state === 'warning' || G.state === 'paused' || G.state === 'draft') {
     drawHUD(G, ctx);
   }
   drawOverlays(G, ctx);
   if (G.state === 'title') drawTitleScreen(G, ctx);
+  else if (G.state === 'draft') drawDraftScreen(G, ctx);
   else if (G.state === 'paused') drawPauseScreen(G, ctx);
   else if (G.state === 'gameover') drawGameOverScreen(G, ctx);
 }
@@ -518,6 +622,7 @@ function frame(timestamp) {
   }
   if (steps === 5) accumulator = 0;
   G.input.clearPressed();
+  G.input.clickedAt = null;
   render();
 }
 
