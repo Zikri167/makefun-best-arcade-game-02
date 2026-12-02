@@ -19,12 +19,24 @@ fresh formations in immediately, and the last stragglers of a wave
 hunt faster instead of wandering. Enemy fire that shaves past your
 ship without hitting pays a **graze** bonus — score and chain for
 flying the brave line through bullet curtains, with diminishing
-chain returns so geoms stay the chain's primary fuel. Every HUD
-cluster is labelled in words (lives, shield state, build tiles with
-short codes, bombs and dash with their keys), enemy hulls and orbs
-carry dark outlines over the particle layer, and every ranged
-attack telegraphs before it fires — dense waves stay readable.
-Draft a build. Chain the geoms. Shatter the Core.
+chain returns so geoms stay the chain's primary fuel. The heat
+behind those returns is flown by eye now: a labelled **GRAZE
+HEAT** meter under the chain shows the live chain yield sagging
+as heat climbs toward the white drain tick, the same colour
+walks an arc gauge around your ship, and crossing into the
+drain zone raises an overheat warning. At the arena's heart
+turns the **Vortex Eye**, a gold ring of current drawn under
+every hull: hostiles and loose geoms caught in its band swirl
+sideways along the ring, and a ship riding the band recharges
+its dash ×1.6 faster — rent for holding the most exposed ground
+on the screen. The HUD is built as a hierarchy — score, lives,
+shield, bombs and dash print large because they answer survival
+questions at speed, while the build tiles and next-draft line
+sit smaller beneath them, every cluster still labelled in
+words. Enemy hulls and orbs carry dark outlines over the
+particle layer, and every ranged attack telegraphs before it
+fires — dense waves stay readable.
+Draft a build. Chain the geoms. Ride the current. Shatter the Core.
 
 ## How to play
 
@@ -48,7 +60,29 @@ and feeds the chain, once per projectile — the game-over screen
 counts your grazes. Grazing runs hot, though: repeated near misses
 in quick succession feed the chain less and refresh its timer less
 (you can hear the tick flatten), so brave lines pay best woven
-through geom routes, not parked inside a curtain.
+through geom routes, not parked inside a curtain. Heat is never
+hidden: the **GRAZE HEAT** meter under your chain names its state
+(COLD, WARM, HOT, DRAINING) with the live chain-yield percentage,
+a white tick marks where the chain timer starts bleeding, the arc
+gauge around your ship fills and reddens in step, each graze popup
+carries its heat state and yield, and crossing into the drain zone
+flashes **OVERHEAT — CHAIN DRAINS** once per excursion. The first
+two waves also carry a control strip along the bottom of the
+screen, so the opening teaches by playing.
+
+## The Vortex Eye
+
+A permanent ring of current turns counter-clockwise at the centre
+of the arena, gold segments and flow chevrons drawn beneath every
+entity so it reads as architecture, never as a hazard. Hostiles
+inside its band drift sideways along the ring, bending their
+approach lines; loose geoms curve along it into arcs before the
+vacuum takes them. Ride the band yourself and your dash recharges
+×1.6 faster — the ring brightens and a gold **VORTEX CURRENT**
+chip confirms the bonus — but the centre is exposed on every side,
+so the current pays rent for the risk of holding it. The title
+screen briefs the Eye alongside the controls, the draft rhythm
+and the heat meter before your first run.
 
 ## The draft
 

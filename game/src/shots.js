@@ -214,19 +214,24 @@ export function stageTitleShot(G) {
   freeze(G);
 }
 
-// The cover frame: a clean mid-wave fight a stranger can read at a
-// glance — big score, labelled lives/shield/build top-left, wave
-// and hostiles top-right, the ship centred in its ring with a
-// graze popup fresh beside it, one explosion blooming, every
-// marquee enemy on stage, two attack telegraphs held open (the
-// shooter's charge ring, the orbiter's pulse ticks) and a fresh
-// ambush ring materialising at the south-east — dense, but every
-// silhouette still owns its outline.
+// The cover frame: a dense mid-wave fight a stranger can read at
+// a glance — big score over the chain and graze-heat meters,
+// labelled lives/shield/build top-left, wave and hostiles
+// top-right, and the ship riding the Vortex Eye's gold current
+// south-east of the eye, its heat ring burning red in the drain
+// zone with the overheat warning still fresh beside it. Two
+// explosions bloom at different ages, a shooter fan and an
+// orbiter ring hang mid-flight, geoms curve along the current
+// into the ship, every marquee enemy is on stage, two attack
+// telegraphs are held open (the shooter's charge ring, the
+// orbiter's pulse ticks) and a fresh ambush ring materialises
+// at the south-east — spectacular, but every silhouette still
+// owns its outline.
 export function stageWaveCoverShot(G) {
   G.startRun();
   G.wave = 9;
   clearStagingField(G);
-  G.best = 391200;
+  G.best = 512340;
   G.kills = 418;
   G.geomsCollected = 1310;
   G.grazes = 96;
@@ -236,19 +241,23 @@ export function stageWaveCoverShot(G) {
   G.player.lives = 3;
   G.player.invuln = 999;   // the staged pilot must survive filming
   G.player.shield = true;  // shield ring reads beautifully in stills
-  G.player.x = 640;
-  G.player.y = 430;
+  // On the Vortex Eye's centreline (radius 168 from 640,400):
+  // the current chip, the brightened segments and the curved
+  // geom stream all tell the same story in the still.
+  G.player.x = 790;
+  G.player.y = 505;
   G.player.vx = 0;
   G.player.vy = 0;
   // A mid-run build on the HUD tiles: wider spread, piercing,
-  // faster trigger, chain lightning.
+  // faster trigger, chain lightning, geom magnet.
   G.upgrades.stacks.extraShot = 1;
   G.upgrades.stacks.pierce = 1;
   G.upgrades.stacks.rapidFire = 1;
   G.upgrades.stacks.lightning = 1;
-  G.upgrades.picks = 4;
-  lockChain(G, 368); // ×47 — graze and kill popups price off this
-  G.maxMultiplier = 52;
+  G.upgrades.stacks.magnet = 1;
+  G.upgrades.picks = 5;
+  lockChain(G, 512); // ×65 — graze and kill popups price off this
+  G.maxMultiplier = 71;
 
   // --- composed hostiles, spaced so every silhouette reads ---------
   const shatterer = placeEnemy(G, 'shatterer', 320, 205);
@@ -260,25 +269,34 @@ export function stageWaveCoverShot(G) {
   const lancer = placeEnemy(G, 'lancer', 150, 430);
   pinLancerAim(G, lancer, 0.3);
   const carrier = placeEnemy(G, 'carrier', 1005, 225); // pellet target
-  const shooter = placeEnemy(G, 'shooter', 905, 470);
+  const shooter = placeEnemy(G, 'shooter', 1010, 400);
   shooter.fireTimer = 0.02; // burst of orbs during filming
-  const dasher = placeEnemy(G, 'dasher', 815, 585);
+  const dasher = placeEnemy(G, 'dasher', 470, 590);
   dasher.state = 'telegraph';
   dasher.stateTime = 0.18;
   dasher.dashAngle = angleTo(dasher.x, dasher.y, G.player.x, G.player.y);
   dasher.angle = dasher.dashAngle;
   placeEnemy(G, 'chaser', 520, 215);
-  const victim = placeEnemy(G, 'chaser', 865, 385); // the one explosion
+  const victim = placeEnemy(G, 'chaser', 865, 385); // the younger explosion
   placeEnemy(G, 'chaser', 1150, 330);
-  placeEnemy(G, 'weaver', 455, 560);
+  placeEnemy(G, 'chaser', 380, 470);
+  placeEnemy(G, 'chaser', 1060, 120);
+  const victim2 = placeEnemy(G, 'weaver', 455, 560); // the older explosion
   placeEnemy(G, 'weaver', 1085, 545);
   placeEnemy(G, 'weaver', 440, 345);
+  placeEnemy(G, 'weaver', 700, 180);
+  placeEnemy(G, 'weaver', 1180, 220);
   const splitter = placeEnemy(G, 'splitter', 240, 615);
   splitter.hp = 2; // cracked: the enrage seam glows in the still
-  const orbiter = placeEnemy(G, 'orbiter', 705, 655);
+  const orbiter = placeEnemy(G, 'orbiter', 640, 690);
   placeEnemy(G, 'mini', 560, 300);
   placeEnemy(G, 'mini', 725, 205);
   placeEnemy(G, 'mini', 300, 700);
+  placeEnemy(G, 'mini', 880, 300);
+  placeEnemy(G, 'mini', 480, 120);
+  placeEnemy(G, 'mini', 1160, 440);
+  placeEnemy(G, 'mini', 290, 520);
+  placeEnemy(G, 'chaser', 185, 300);
   placeEnemy(G, 'chaser', 1140, 620);
   const mine = placeEnemy(G, 'mine', 1010, 650);
   mine.arm = 0.8;
@@ -295,11 +313,16 @@ export function stageWaveCoverShot(G) {
   });
   for (const e of G.enemies) if (!ambushers.includes(e)) e.spawnIn = 0;
 
-  // --- composed loot: two loose trails and a short vacuum stream ---
+  // --- composed loot: loose trails, a vacuum stream, and a geom
+  // arc curving along the Vortex Eye's current into the ship ---
   for (const [x, y] of [[250, 250], [288, 276], [332, 288], [382, 322]]) placeGeom(G, x, y);
   for (const [x, y] of [[500, 522], [532, 502], [556, 482]]) placeGeom(G, x, y);
   for (const [x, y] of [[640, 288], [656, 314]]) placeGeom(G, x, y);
-  for (const [x, y] of [[802, 562], [848, 578], [1052, 432], [1082, 462]]) placeGeom(G, x, y);
+  for (const [x, y] of [[1052, 432], [1082, 462], [960, 540], [1005, 565]]) placeGeom(G, x, y);
+  // The current arc: geoms riding the band north of the ship,
+  // spaced along radius 168 so the curve reads in the still.
+  for (const [x, y] of [[798, 343], [808, 400], [798, 457], [760, 500], [736, 538], [697, 558]]) placeGeom(G, x, y);
+  for (const [x, y] of [[180, 540], [215, 565], [1120, 640], [1150, 610], [590, 150], [620, 175]]) placeGeom(G, x, y);
   spawnPowerup(G, 'missiles', 430, 612);
 
   // Two stray orbs already in flight, far from the ship.
@@ -310,20 +333,30 @@ export function stageWaveCoverShot(G) {
   const aimAngle = angleTo(G.player.x, G.player.y, carrier.x, carrier.y);
   const control = () => ({ moveX: 0, moveY: 0, aimAngle, firing: true, dash: false, bomb: false });
   runSteps(G, 9, control);
+  // Pre-heat the graze system so the staged near-miss lands hot:
+  // the popup prices at a sagged yield, the overheat warning
+  // fires as the drain threshold is crossed, and the ship's heat
+  // ring freezes in the red — the whole heat story in one frame.
+  G.grazeHeat = 2.85;
+  G.grazeOverheatWarned = false;
   stageGrazePass(G); // orb shaves the nose; popup lands ~15 steps on
   runSteps(G, 11, control);
-  if (!victim.dead) killEnemy(G, victim, true); // the single explosion
-  runSteps(G, 5, control);
+  if (!victim2.dead) killEnemy(G, victim2, true); // older bloom, south-west
+  runSteps(G, 3, control);
+  if (!victim.dead) killEnemy(G, victim, true); // younger bloom, north-east
+  runSteps(G, 4, control);
 
   // --- portrait lock -------------------------------------------------
-  G.player.x = 640;
-  G.player.y = 430;
+  G.player.x = 790;
+  G.player.y = 505;
   G.player.vx = 55;
   G.player.vy = -38;
   G.player.angle = aimAngle;
   G.player.invuln = 0;
   G.player.alive = true;
   G.player.shield = true;
+  G.vortexRiding = true; // frozen mid-current: chip + bright ring
+  G.grazeHeat = 2.8;     // drain zone: red meter, pulsing ship ring
   pinLancerAim(G, lancer, 0.52);
   if (shatterer && !shatterer.dead) shatterer.hp = Math.round(shatterer.maxHp * 0.35);
   // Hold two telegraphs open for the still: the shooter's charge
@@ -331,16 +364,27 @@ export function stageWaveCoverShot(G) {
   if (shooter && !shooter.dead) shooter.chargeT = 0.16;
   if (orbiter && !orbiter.dead) orbiter.chargeT = 0.15;
   for (const e of ambushers) if (!e.dead) e.spawnIn = 0.28;
-  // Exactly two labels survive: the graze payoff and the kill score.
-  pruneFloaters(G, (f) => f.text.startsWith('GRAZE') || f.text.startsWith('+'));
-  if (G.particles.floaters.length > 2) {
-    const graze = G.particles.floaters.find((f) => f.text.startsWith('GRAZE'));
+  // A shooter fan and an orbiter ring, hung mid-flight for the
+  // still: incoming fire with readable gaps, clear of the ship.
+  for (const [x, y, vx, vy] of [
+    [968, 420, -195, 88], [938, 440, -205, 70], [913, 422, -215, 95],
+    [958, 464, -185, 105], [896, 460, -200, 78],
+  ]) placeOrb(G, x, y, vx, vy);
+  for (const [x, y, vx, vy] of [
+    [672, 658, 96, -96], [608, 658, -96, -96], [672, 722, 96, 96], [608, 722, -96, 96],
+  ]) placeOrb(G, x, y, vx, vy, '#a78bfa');
+  // Three labels survive: the hot graze payoff, its overheat
+  // warning, and the freshest kill score.
+  pruneFloaters(G, (f) => f.text.startsWith('GRAZE') || f.text.startsWith('OVERHEAT') || f.text.startsWith('+'));
+  if (G.particles.floaters.length > 3) {
+    const graze = G.particles.floaters.find((f) => f.text.startsWith('GRAZE +'));
+    const overheat = G.particles.floaters.find((f) => f.text.startsWith('OVERHEAT'));
     const kill = G.particles.floaters.filter((f) => f.text.startsWith('+')).pop();
-    G.particles.floaters = [graze, kill].filter(Boolean);
+    G.particles.floaters = [overheat, graze, kill].filter(Boolean);
   }
-  G.score = 312480;
-  lockChain(G, 368);
-  G.maxMultiplier = 52;
+  G.score = 412860;
+  lockChain(G, 512);
+  G.maxMultiplier = 71;
   G.weapon = 'spread';
   G.bannerTimer = 0;
   freeze(G);
@@ -527,6 +571,11 @@ export function stageBossShot(G) {
   G.player.invuln = 0;
   G.player.alive = true;
   G.player.shield = true;
+  // Mid-heat for the boss frame: the meter sits amber (HOT) and
+  // the ship's ring is part-filled — the pilot has been weaving
+  // through the curtain, and the still says so.
+  G.grazeHeat = 1.7;
+  G.vortexRiding = false;
   boss.hp = Math.round(boss.maxHp * 0.62);
   boss.phase = 2;
   boss.flash = 0.12; // flash already redang — geometry stays crisp

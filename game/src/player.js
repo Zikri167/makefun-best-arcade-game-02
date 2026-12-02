@@ -8,6 +8,7 @@
 import { ARENA_W, ARENA_H, clamp, angleTo, clampToArena } from './vec.js';
 import { drawPlayerShip } from './render.js';
 import { dashCooldownFor, dashSpeedMul, shipSpeedMul } from './upgrades.js';
+import { inVortexBand, VORTEX_DASH_MUL } from './vortex.js';
 
 export const PLAYER_RADIUS = 13;
 export const DASH_COOLDOWN = 1.15;
@@ -67,7 +68,14 @@ export function updatePlayer(G, dt, control) {
 
   p.invuln = Math.max(0, p.invuln - dt);
   const wasCooling = p.dashCooldown > 0;
-  p.dashCooldown = Math.max(0, p.dashCooldown - dt);
+  // Riding the Vortex Eye's current recharges the dash faster:
+  // the arena's centre is exposed on every side, so holding the
+  // band pays rent in escape options. The HUD chip and the
+  // brightened ring segments announce the state; the cooldown
+  // itself simply runs VORTEX_DASH_MUL times as fast here.
+  G.vortexRiding = inVortexBand(p.x, p.y);
+  const rechargeRate = G.vortexRiding ? VORTEX_DASH_MUL : 1;
+  p.dashCooldown = Math.max(0, p.dashCooldown - dt * rechargeRate);
   if (wasCooling && p.dashCooldown <= 0) G.audio.dashReady();
 
   // Aim: the ship nose always tracks the aim direction.
@@ -177,10 +185,10 @@ export function drawPlayer(G, ctx) {
     const blink = Math.floor(G.time * 14) % 2 === 0;
     ctx.save();
     ctx.globalAlpha = blink ? 0.35 : 0.95;
-    drawPlayerShip(ctx, p, G.time);
+    drawPlayerShip(ctx, p, G.time, G.grazeHeat || 0);
     ctx.restore();
   } else {
-    drawPlayerShip(ctx, p, G.time);
+    drawPlayerShip(ctx, p, G.time, G.grazeHeat || 0);
   }
 }
 

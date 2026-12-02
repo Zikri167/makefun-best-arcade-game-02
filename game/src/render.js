@@ -5,6 +5,9 @@
 // readable, stroked additively for the glowing-wireframe look.
 
 import { TAU } from './vec.js';
+import {
+  VORTEX_X, VORTEX_Y, VORTEX_RADIUS, VORTEX_BAND_HALF, VORTEX_SPIN,
+} from './vortex.js';
 
 // Stroke a closed polygon built from polar points around (x, y).
 // `points` is a list of [angleOffset, radiusScale] pairs.
@@ -62,7 +65,7 @@ export function starPoints(spikes, innerScale = 0.55) {
 
 // --- player ---------------------------------------------------------------
 
-export function drawPlayerShip(ctx, p, time) {
+export function drawPlayerShip(ctx, p, time, grazeHeat = 0) {
   const a = p.angle;
 
   // --- readability halo: cyan bloom, pulsing locator ring and an
@@ -145,6 +148,66 @@ export function drawPlayerShip(ctx, p, time) {
   ctx.beginPath(); ctx.arc(-9, 9.5, 1.8, 0, TAU); ctx.fill();
   ctx.restore();
 
+  // Graze-heat ring: an arc gauge hugging the locator ring, so
+  // the heat the pilot is carrying is visible on the ship itself
+  // mid-dodge, not only on the HUD meter. The arc fills clockwise
+  // from the nose as heat climbs 0→4 and walks cyan → amber →
+  // red; past the drain threshold (2.5, marked by a white tick)
+  // the whole ring pulses, because that is where the chain
+  // starts bleeding. A cold ship shows only the faint track.
+  {
+    const heatFrac = Math.min(1, Math.max(0, grazeHeat / 4));
+    const heatColor = grazeHeat >= 2.5 ? '#ff3860'
+      : grazeHeat >= 1.6 ? '#ff9f1c'
+      : grazeHeat >= 0.7 ? '#ffe14d' : '#7df3ff';
+    const heatR = 36;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    // Faint full track so the gauge's extent is always known.
+    ctx.globalAlpha = 0.18;
+    ctx.strokeStyle = '#7df3ff';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, heatR, 0, TAU);
+    ctx.stroke();
+    if (heatFrac > 0.01) {
+      const pulse = grazeHeat >= 2.5 ? 0.72 + 0.28 * Math.sin(time * 10) : 1;
+      ctx.globalAlpha = 0.95 * pulse;
+      ctx.strokeStyle = heatColor;
+      ctx.shadowColor = heatColor;
+      ctx.shadowBlur = 9;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, heatR, a - Math.PI / 2, a - Math.PI / 2 + heatFrac * TAU);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      // White tick at the drain threshold (heat 2.5 of 4).
+      const tickA = a - Math.PI / 2 + (2.5 / 4) * TAU;
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(p.x + Math.cos(tickA) * (heatR - 4), p.y + Math.sin(tickA) * (heatR - 4));
+      ctx.lineTo(p.x + Math.cos(tickA) * (heatR + 4), p.y + Math.sin(tickA) * (heatR + 4));
+      ctx.stroke();
+      // Hot ships shed a soft heat shimmer so the state survives
+      // even when the arc itself is edge-on to the eye.
+      if (grazeHeat >= 1.6) {
+        const shim = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, 52);
+        shim.addColorStop(0, 'rgba(255,120,40,0)');
+        shim.addColorStop(0.7, grazeHeat >= 2.5 ? 'rgba(255,56,96,0.16)' : 'rgba(255,159,28,0.12)');
+        shim.addColorStop(1, 'rgba(255,120,40,0)');
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = shim;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 52, 0, TAU);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
   // Shield bubble: a breathing ring around the ship.
   if (p.shield) {
     const r = 26 + Math.sin(time * 5) * 2;
@@ -156,6 +219,128 @@ export function drawPlayerShip(ctx, p, time) {
     neonRing(ctx, p.x, p.y, r + 5, '#57ffb0', 1, false);
     ctx.restore();
   }
+}
+
+// --- the Vortex Eye ---------------------------------------------------------
+// The arena's landmark: a counter-clockwise ring of current drawn
+// UNDER every entity (main.js paints it right after the grid), so
+// it reads as architecture the fight happens around, never as a
+// hazard competing with hulls. Twelve gold segments turn slowly,
+// chevrons point along the flow, the band's edges are hairlines,
+// and the eye itself is a quiet violet glow with a dark pupil.
+// When the ship rides the band the segments brighten and the
+// chevrons fatten — the bonus is visible on the structure itself,
+// before the HUD chip is even read.
+
+export function drawVortexEye(ctx, time, shipRiding = false) {
+  const spin = time * VORTEX_SPIN;
+  ctx.save();
+
+  // Band wash: a soft gold annulus so the current's territory is
+  // legible even where no segment happens to sit.
+  ctx.globalCompositeOperation = 'lighter';
+  const wash = ctx.createRadialGradient(VORTEX_X, VORTEX_Y, VORTEX_RADIUS - VORTEX_BAND_HALF, VORTEX_X, VORTEX_Y, VORTEX_RADIUS + VORTEX_BAND_HALF);
+  wash.addColorStop(0, 'rgba(255,201,77,0)');
+  wash.addColorStop(0.5, shipRiding ? 'rgba(255,201,77,0.10)' : 'rgba(255,201,77,0.055)');
+  wash.addColorStop(1, 'rgba(255,201,77,0)');
+  ctx.fillStyle = wash;
+  ctx.beginPath();
+  ctx.arc(VORTEX_X, VORTEX_Y, VORTEX_RADIUS + VORTEX_BAND_HALF, 0, TAU);
+  ctx.fill();
+
+  // Band edge hairlines, dashed and counter-turning very slowly.
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.strokeStyle = 'rgba(255,217,122,0.34)';
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([10, 14]);
+  ctx.lineDashOffset = spin * 40;
+  ctx.beginPath();
+  ctx.arc(VORTEX_X, VORTEX_Y, VORTEX_RADIUS - VORTEX_BAND_HALF, 0, TAU);
+  ctx.stroke();
+  ctx.lineDashOffset = -spin * 40;
+  ctx.beginPath();
+  ctx.arc(VORTEX_X, VORTEX_Y, VORTEX_RADIUS + VORTEX_BAND_HALF, 0, TAU);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Twelve turning segments on the centreline, each trailed by a
+  // flow chevron. Segments carry a dark under-stroke first, the
+  // same readability trick the hazards use, so the ring survives
+  // explosion bloom without ever outshouting a hull.
+  const segCount = 12;
+  const segSpan = TAU / segCount;
+  for (let i = 0; i < segCount; i++) {
+    const a0 = spin + i * segSpan;
+    const a1 = a0 + segSpan * 0.58;
+    ctx.beginPath();
+    ctx.arc(VORTEX_X, VORTEX_Y, VORTEX_RADIUS, a0, a1);
+    ctx.strokeStyle = 'rgba(20,12,2,0.75)';
+    ctx.lineWidth = shipRiding ? 9 : 7;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(VORTEX_X, VORTEX_Y, VORTEX_RADIUS, a0, a1);
+    ctx.strokeStyle = shipRiding ? '#ffd97a' : 'rgba(255,201,77,0.82)';
+    ctx.shadowColor = '#ffc94d';
+    ctx.shadowBlur = shipRiding ? 12 : 6;
+    ctx.lineWidth = shipRiding ? 4.4 : 3.4;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    // Chevron at the segment's leading end, pointing along the
+    // counter-clockwise flow (tangent = angle - 90°).
+    const ca = a1 + 0.06;
+    const cx = VORTEX_X + Math.cos(ca) * VORTEX_RADIUS;
+    const cy = VORTEX_Y + Math.sin(ca) * VORTEX_RADIUS;
+    const ta = ca - Math.PI / 2;
+    const cs = shipRiding ? 10 : 8;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(ta) * cs, cy + Math.sin(ta) * cs);
+    ctx.lineTo(cx + Math.cos(ta + 2.5) * cs * 0.75, cy + Math.sin(ta + 2.5) * cs * 0.75);
+    ctx.moveTo(cx + Math.cos(ta) * cs, cy + Math.sin(ta) * cs);
+    ctx.lineTo(cx + Math.cos(ta - 2.5) * cs * 0.75, cy + Math.sin(ta - 2.5) * cs * 0.75);
+    ctx.strokeStyle = shipRiding ? '#ffe9b0' : 'rgba(255,217,122,0.9)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  // The eye: violet glow, dark pupil, three slow inner arms.
+  ctx.globalCompositeOperation = 'lighter';
+  const eye = ctx.createRadialGradient(VORTEX_X, VORTEX_Y, 0, VORTEX_X, VORTEX_Y, 92);
+  eye.addColorStop(0, 'rgba(233,213,255,0.20)');
+  eye.addColorStop(0.45, 'rgba(167,139,250,0.12)');
+  eye.addColorStop(1, 'rgba(167,139,250,0)');
+  ctx.fillStyle = eye;
+  ctx.beginPath();
+  ctx.arc(VORTEX_X, VORTEX_Y, 92, 0, TAU);
+  ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+  for (let i = 0; i < 3; i++) {
+    const a = -spin * 1.7 + (i / 3) * TAU;
+    ctx.beginPath();
+    ctx.arc(VORTEX_X, VORTEX_Y, 58, a, a + 1.15);
+    ctx.strokeStyle = 'rgba(196,181,253,0.5)';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.arc(VORTEX_X, VORTEX_Y, 17, 0, TAU);
+  ctx.fillStyle = 'rgba(5,3,16,0.9)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(233,213,255,0.85)';
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(VORTEX_X, VORTEX_Y, 4.5, 0, TAU);
+  ctx.fillStyle = '#e9d5ff';
+  ctx.fill();
+
+  // Name plate under the ring's south edge, dim enough to ignore
+  // mid-fight, clear enough to learn from in a still.
+  ctx.font = 'bold 11px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = shipRiding ? 'rgba(255,233,176,0.95)' : 'rgba(255,217,122,0.55)';
+  ctx.fillText('VORTEX EYE — RIDE THE CURRENT', VORTEX_X, VORTEX_Y + VORTEX_RADIUS + VORTEX_BAND_HALF + 16);
+  ctx.restore();
 }
 
 // --- enemies --------------------------------------------------------------

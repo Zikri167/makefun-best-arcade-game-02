@@ -32,6 +32,8 @@ import { WaveDirector, isBossWave } from './waves.js';
 import { drawHUD, drawOverlays, drawTitleScreen, drawPauseScreen, drawGameOverScreen, drawDraftScreen } from './hud.js';
 import { createUpgradeState, draftDueAfterWave, openDraft, updateDraft, updateShieldRegen } from './upgrades.js';
 import { parseShotParams, stageShot } from './shots.js';
+import { drawVortexEye } from './render.js';
+import { vortexStrength, vortexTangent, VORTEX_X, VORTEX_Y, VORTEX_RADIUS } from './vortex.js';
 
 const STEP = 1 / 60;
 const BEST_KEY = 'neon-vortex-iii-best';
@@ -79,6 +81,8 @@ const G = {
   chainTimer: 0,
   chainDecay: 0,
   grazeHeat: 0,          // graze diminishing-returns heat (graze.js)
+  grazeOverheatWarned: false, // drain-zone warning latch (graze.js)
+  vortexRiding: false,   // ship inside the Vortex Eye band (vortex.js)
   tailHunt: false,       // director: stragglers converge faster
   multiplier: 1,
   maxMultiplier: 1,
@@ -150,6 +154,8 @@ G.startRun = function startRun() {
   G.chainTimer = 0;
   G.chainDecay = 0;
   G.grazeHeat = 0;
+  G.grazeOverheatWarned = false;
+  G.vortexRiding = false;
   G.tailHunt = false;
   G.multiplier = 1;
   G.maxMultiplier = 1;
@@ -372,6 +378,7 @@ function simulateTitle(dt) {
   G.gravityX = 0;
   G.gravityY = 0;
   updateEnemies(G, dt);
+  applyVortexCurrent(dt);
   G.demoTimer -= dt;
   if (G.demoTimer <= 0) {
     G.demoTimer = G.rng.range(0.5, 1.1);
@@ -389,6 +396,49 @@ function simulateTitle(dt) {
   updateGeoms(G, dt);
   G.particles.update(dt);
   G.grid.update(dt);
+}
+
+// The Vortex Eye's current, applied as a positional drift after
+// every brain has moved: hostiles in the band swirl sideways so
+// approach lines bend around the ring, and loose geoms curve
+// along it into readable arcs instead of resting where they fell.
+// Positional (not velocity) drift is deliberate — enemy brains
+// rewrite velocity every step, so a velocity push would vanish;
+// a small positional swirl survives and stays deterministic.
+// Mines are anchored and exempt; the boss holds its own station.
+function applyVortexCurrent(dt) {
+  for (const e of G.enemies) {
+    if (e.dead || e.spawnIn > 0 || e.type === 'mine') continue;
+    const s = vortexStrength(e.x, e.y);
+    if (s <= 0) continue;
+    const t = vortexTangent(e.x, e.y);
+    const drift = 52 * s * dt;
+    e.x += t.x * drift;
+    e.y += t.y * drift;
+  }
+  for (const g of G.geoms) {
+    const s = vortexStrength(g.x, g.y);
+    if (s <= 0) continue;
+    const t = vortexTangent(g.x, g.y);
+    const drift = 74 * s * dt;
+    g.x += t.x * drift;
+    g.y += t.y * drift;
+    // A whisper of tangential velocity too, so the vacuum stream
+    // leaves the band already curved when the magnet takes over.
+    g.vx += t.x * 90 * s * dt;
+    g.vy += t.y * 90 * s * dt;
+  }
+  // The current sheds the occasional gold spark along its band,
+  // so the flow direction is visible in motion, not only in the
+  // chevrons. Seeded through the particle RNG: deterministic.
+  if (G.rng.chance(dt * 7)) {
+    const a = G.rng.angle();
+    const r = VORTEX_RADIUS + G.rng.range(-46, 46);
+    const sx = VORTEX_X + Math.cos(a) * r;
+    const sy = VORTEX_Y + Math.sin(a) * r;
+    const t = vortexTangent(sx, sy);
+    G.particles.burst(sx, sy, '#ffd97a', 1, Math.atan2(t.y, t.x), 0.25, 120);
+  }
 }
 
 function simulatePlaying(dt, control) {
@@ -410,6 +460,7 @@ function simulatePlaying(dt, control) {
   // that struck the ship is already gone and cannot also graze.
   updateGrazeDetection(G, dt);
   updateGeoms(G, dt);
+  applyVortexCurrent(dt);
   updatePowerups(G, dt);
   G.particles.update(dt);
   G.grid.update(dt);
@@ -581,6 +632,13 @@ function render() {
   ctx.save();
   ctx.translate(shakeX, shakeY);
   G.grid.draw(ctx, shakeX, shakeY);
+  // The Vortex Eye paints over the grid but under everything that
+  // fights: architecture first, then the battle on top of it.
+  // On menu screens the ring dims to a backdrop so recap and
+  // briefing text never compete with its segments.
+  if (G.state === 'title' || G.state === 'gameover') ctx.globalAlpha = 0.42;
+  drawVortexEye(ctx, G.time, !!G.vortexRiding && G.state !== 'title');
+  ctx.globalAlpha = 1;
   // Decorative particles draw UNDER the entities: at full density
   // explosion bloom must never wash out a hull silhouette or an
   // enemy orb. Only lightning and score text (drawOver) sit above.

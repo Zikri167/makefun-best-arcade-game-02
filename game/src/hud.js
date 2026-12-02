@@ -20,6 +20,10 @@ import {
   upgradeById, draftCardRects, ownedUpgrades, stacksOf,
   shieldRegenFraction, bombCapacity,
 } from './upgrades.js';
+import {
+  grazeHeatFraction, grazeHeatColor, grazeHeatWord, grazeChainFactor,
+  GRAZE_HEAT_DRAIN_AT, GRAZE_HEAT_DISPLAY_MAX,
+} from './graze.js';
 
 // Award kill points: base × multiplier, label heating with it.
 export function addScore(G, base, x, y) {
@@ -73,9 +77,9 @@ function drawBombIcon(ctx, x, y, filled) {
   ctx.save();
   ctx.globalAlpha = filled ? 1 : 0.22;
   ctx.beginPath();
-  ctx.arc(x, y, 7, 0, TAU);
+  ctx.arc(x, y, 8.5, 0, TAU);
   ctx.strokeStyle = '#ff6b6b';
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 2.4;
   ctx.shadowColor = '#ff6b6b';
   ctx.shadowBlur = filled ? 9 : 0;
   ctx.stroke();
@@ -92,89 +96,133 @@ export function drawHUD(G, ctx) {
   const p = G.player;
 
   // Dark backing behind the score block so action never eats it.
+  // The block now carries three stacked readouts — score,
+  // multiplier + chain timer, graze heat — in one hierarchy:
+  // the score shouts, the multiplier speaks, the two bars sit
+  // quiet underneath until their colours demand attention.
   ctx.save();
-  ctx.fillStyle = 'rgba(2,6,20,0.42)';
+  ctx.fillStyle = 'rgba(2,6,20,0.48)';
   ctx.beginPath();
-  ctx.roundRect(ARENA_W / 2 - 165, 6, 330, 104, 12);
+  ctx.roundRect(ARENA_W / 2 - 175, 6, 350, 134, 12);
   ctx.fill();
   ctx.restore();
 
   // Score, dead centre at the top.
-  neonText(ctx, formatScore(G.score), ARENA_W / 2, 34, 40, '#ffffff');
+  neonText(ctx, formatScore(G.score), ARENA_W / 2, 32, 40, '#ffffff');
   // Multiplier under the score, with the chain timer bar beneath it.
   const multColor = G.multiplier >= 50 ? '#ff3860' : G.multiplier >= 20 ? '#ff9f1c' : G.multiplier >= 8 ? '#ffe14d' : '#5dff7a';
-  neonText(ctx, '×' + G.multiplier, ARENA_W / 2, 72, 26, multColor);
-  const barW = 170;
+  neonText(ctx, '×' + G.multiplier, ARENA_W / 2, 66, 26, multColor);
+  const barW = 180;
   const frac = chainFraction(G);
   ctx.save();
   ctx.fillStyle = 'rgba(255,255,255,0.14)';
-  ctx.fillRect(ARENA_W / 2 - barW / 2, 88, barW, 5);
+  ctx.fillRect(ARENA_W / 2 - barW / 2, 80, barW, 5);
   ctx.fillStyle = multColor;
   ctx.shadowColor = multColor;
   ctx.shadowBlur = 7;
-  ctx.fillRect(ARENA_W / 2 - barW / 2, 88, barW * frac, 5);
+  ctx.fillRect(ARENA_W / 2 - barW / 2, 80, barW * frac, 5);
   ctx.restore();
   if (!G.boss) {
     if (G.chain >= 1) {
-      neonText(ctx, 'CHAIN ' + Math.floor(G.chain), ARENA_W / 2, 104, 12, '#8fe8a8');
+      neonText(ctx, 'CHAIN ' + Math.floor(G.chain), ARENA_W / 2, 94, 12, '#8fe8a8');
     } else if (G.wave <= 3) {
       // Early-run teaching: name the loop under the empty bar.
-      neonText(ctx, 'COLLECT GEOMS TO BUILD YOUR CHAIN', ARENA_W / 2, 104, 10, '#5f7f9e');
+      neonText(ctx, 'COLLECT GEOMS TO BUILD YOUR CHAIN', ARENA_W / 2, 94, 11, '#5f7f9e');
     }
   }
 
+  // Graze-heat meter, directly under the chain it throttles.
+  // Label left, state word + live chain yield right, bar between:
+  // the pilot sees heat climb, sees the yield sag, and sees the
+  // white drain tick at 2.5 before the chain starts bleeding.
+  // The same colour walks the ring around the ship (render.js),
+  // so meter and ship always agree at a glance.
+  const heatFrac = grazeHeatFraction(G);
+  const heatColor = grazeHeatColor(G);
+  const heatWord = grazeHeatWord(G);
+  const heatYield = Math.round(grazeChainFactor(G) * 100);
+  // The heat row runs wider than the chain bar: its two labels
+  // (name left, state + yield right) need the full panel width
+  // to sit side by side without ever touching.
+  const heatW = 268;
+  neonText(ctx, 'GRAZE HEAT', ARENA_W / 2 - heatW / 2, 110, 11, heatFrac > 0.02 ? heatColor : '#5f7f9e', 'left');
+  neonText(
+    ctx,
+    heatFrac > 0.02 ? heatWord + ' · ' + heatYield + '%' : 'SKIM FIRE TO GRAZE',
+    ARENA_W / 2 + heatW / 2, 110, 11,
+    heatFrac > 0.02 ? heatColor : '#5f7f9e', 'right',
+  );
+  ctx.save();
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';
+  ctx.fillRect(ARENA_W / 2 - heatW / 2, 118, heatW, 7);
+  if (heatFrac > 0.005) {
+    ctx.fillStyle = heatColor;
+    ctx.shadowColor = heatColor;
+    ctx.shadowBlur = heatWord === 'DRAINING' ? 11 : 7;
+    ctx.fillRect(ARENA_W / 2 - heatW / 2, 118, heatW * heatFrac, 7);
+    ctx.shadowBlur = 0;
+  }
+  // Drain threshold tick: past this mark the chain timer bleeds.
+  const tickX = ARENA_W / 2 - heatW / 2 + heatW * (GRAZE_HEAT_DRAIN_AT / GRAZE_HEAT_DISPLAY_MAX);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(tickX - 1, 116, 2, 11);
+  ctx.restore();
+
   // Top-left cluster on a dark backing panel: LIVES, shield state
-  // and the drafted BUILD, every element labelled in words.
+  // and the drafted BUILD, every element labelled in words. The
+  // hierarchy is deliberate — lives and shield are survival data
+  // and print large; the build is reference data and prints
+  // smaller and dimmer beneath them, with the next draft wave
+  // named so the run's rhythm is always one glance away.
   const owned = ownedUpgrades(G);
   const buildRows = owned.length > 0 ? Math.ceil(owned.length / 6) : 0;
-  const tlPanelH = 84 + (owned.length > 0 ? 22 + buildRows * 42 : 20);
+  const tlPanelH = 92 + (owned.length > 0 ? 24 + buildRows * 42 + 16 : 22);
   ctx.save();
-  ctx.fillStyle = 'rgba(2,6,20,0.45)';
+  ctx.fillStyle = 'rgba(2,6,20,0.5)';
   ctx.beginPath();
   ctx.roundRect(14, 8, 262, tlPanelH, 10);
   ctx.fill();
   ctx.restore();
 
-  neonText(ctx, 'LIVES', 28, 20, 10, '#7fa8c9', 'left');
+  neonText(ctx, 'LIVES', 28, 20, 11, '#7fa8c9', 'left');
   for (let i = 0; i < Math.max(0, p.lives); i++) {
-    drawShipIcon(ctx, 40 + i * 30, 40, 1, '#37e6ff');
+    drawShipIcon(ctx, 44 + i * 36, 42, 1.35, '#37e6ff');
   }
   if (p.shield) {
-    // Small shield arc beside the words, so state survives a
-    // peripheral-vision glance.
+    // Shield arc beside the words, sized to survive a
+    // peripheral-vision glance mid-dodge.
     ctx.save();
     ctx.strokeStyle = '#57ffb0';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.6;
     ctx.shadowColor = '#57ffb0';
-    ctx.shadowBlur = 6;
+    ctx.shadowBlur = 7;
     ctx.beginPath();
-    ctx.arc(34, 64, 6, -0.4, Math.PI + 0.4);
+    ctx.arc(36, 68, 7.5, -0.4, Math.PI + 0.4);
     ctx.stroke();
     ctx.restore();
-    neonText(ctx, 'SHIELD UP', 48, 64, 13, '#57ffb0', 'left');
+    neonText(ctx, 'SHIELD UP', 52, 68, 15, '#57ffb0', 'left');
   } else if (stacksOf(G, 'shieldRegen') > 0) {
     // AEGIS REGENERATOR recharge pip.
     const fracS = shieldRegenFraction(G);
-    neonText(ctx, 'SHIELD RECHARGING ' + Math.round(fracS * 100) + '%', 28, 64, 11, '#3f9e74', 'left');
+    neonText(ctx, 'SHIELD RECHARGING ' + Math.round(fracS * 100) + '%', 28, 68, 12, '#3f9e74', 'left');
     ctx.save();
     ctx.fillStyle = 'rgba(255,255,255,0.14)';
-    ctx.fillRect(28, 72, 110, 4);
+    ctx.fillRect(28, 76, 120, 4);
     ctx.fillStyle = '#57ffb0';
-    ctx.fillRect(28, 72, 110 * fracS, 4);
+    ctx.fillRect(28, 76, 120 * fracS, 4);
     ctx.restore();
   } else {
-    neonText(ctx, 'SHIELD DOWN', 28, 64, 12, '#5f7f9e', 'left');
+    neonText(ctx, 'SHIELD DOWN', 28, 68, 14, '#5f7f9e', 'left');
   }
 
   // Draft build under the lives: one tile per owned upgrade, glyph
   // on top, short code beneath, stack pips along the bottom edge —
   // the build reads without memorising twelve glyphs.
   if (owned.length > 0) {
-    neonText(ctx, 'BUILD', 28, 94, 12, '#9fc6e8', 'left');
-    neonText(ctx, 'drafted upgrades', 264, 94, 9, '#5f7f9e', 'right', 'normal');
+    neonText(ctx, 'BUILD', 28, 96, 13, '#9fc6e8', 'left');
     owned.forEach((entry, i) => {
       const x = 26 + (i % 6) * 38;
-      const y = 104 + Math.floor(i / 6) * 42;
+      const y = 106 + Math.floor(i / 6) * 42;
       ctx.save();
       ctx.fillStyle = 'rgba(4,10,24,0.72)';
       ctx.strokeStyle = entry.def.color;
@@ -201,65 +249,101 @@ export function drawHUD(G, ctx) {
       }
       ctx.restore();
     });
+    // The run's rhythm in one dim line: when the next draft opens.
+    const nextDraftWave = G.wave % 2 === 0 ? G.wave : G.wave + 1;
+    neonText(
+      ctx,
+      'NEXT DRAFT AFTER WAVE ' + nextDraftWave,
+      28, 106 + buildRows * 42 + 6, 10, '#5f7f9e', 'left', 'normal',
+    );
   } else {
-    neonText(ctx, 'BUILD — first draft after wave 2', 28, 94, 10, '#5f7f9e', 'left', 'normal');
+    neonText(ctx, 'BUILD — first draft after wave 2', 28, 96, 11, '#5f7f9e', 'left', 'normal');
   }
 
-  // Wave + hostiles remaining top-right.
-  neonText(ctx, 'WAVE ' + G.wave, ARENA_W - 26, 30, 24, '#bfe9ff', 'right');
+  // Wave + hostiles remaining top-right, on its own backing
+  // panel so the wave number survives bright action behind it.
+  ctx.save();
+  ctx.fillStyle = 'rgba(2,6,20,0.5)';
+  ctx.beginPath();
+  ctx.roundRect(ARENA_W - 200, 8, 186, 66, 10);
+  ctx.fill();
+  ctx.restore();
+  neonText(ctx, 'WAVE ' + G.wave, ARENA_W - 28, 30, 26, '#bfe9ff', 'right');
   const left = G.director.remaining(G) + (G.boss && !G.boss.dead ? 1 : 0);
-  neonText(ctx, left + ' HOSTILES', ARENA_W - 26, 58, 14, '#7fa8c9', 'right');
+  neonText(ctx, left + ' HOSTILES', ARENA_W - 28, 58, 15, '#7fa8c9', 'right');
 
   // Bombs bottom-left (capacity grows with ORDNANCE BAY drafts),
   // labelled with the key that fires them and a ready count.
+  // Survival data prints large here too: the count is the biggest
+  // text in the panel, the key hint rides beside it.
   ctx.save();
-  ctx.fillStyle = 'rgba(2,6,20,0.45)';
+  ctx.fillStyle = 'rgba(2,6,20,0.5)';
   ctx.beginPath();
   ctx.roundRect(14, ARENA_H - 66, 252, 58, 10);
   ctx.fill();
   ctx.restore();
-  neonText(ctx, 'BOMBS · B / E', 28, ARENA_H - 50, 12, '#ff9d9d', 'left');
-  neonText(ctx, G.bombs + ' / ' + bombCapacity(G) + ' READY', 252, ARENA_H - 50, 10, '#d9a0a0', 'right');
+  neonText(ctx, 'BOMBS · B / E', 28, ARENA_H - 50, 13, '#ff9d9d', 'left');
+  neonText(ctx, G.bombs + ' / ' + bombCapacity(G), 252, ARENA_H - 50, 17, '#ffd2d2', 'right');
   for (let i = 0; i < bombCapacity(G); i++) {
-    drawBombIcon(ctx, 38 + i * 26, ARENA_H - 26, i < G.bombs);
+    drawBombIcon(ctx, 40 + i * 29, ARENA_H - 25, i < G.bombs);
   }
 
   // Active weapon + dash readiness bottom-right, each labelled
   // with what it is and (for dash) the key that triggers it.
+  // The dash bar is thick and its state word large, because
+  // "can I dash right now" is a survival question asked at speed.
   ctx.save();
-  ctx.fillStyle = 'rgba(2,6,20,0.45)';
+  ctx.fillStyle = 'rgba(2,6,20,0.5)';
   ctx.beginPath();
   ctx.roundRect(ARENA_W - 276, ARENA_H - 66, 262, 58, 10);
   ctx.fill();
   ctx.restore();
   const wInfo = WEAPON_INFO[G.weapon];
-  neonText(ctx, 'WEAPON', ARENA_W - 262, ARENA_H - 50, 10, '#7fa8c9', 'left');
-  neonText(ctx, wInfo.name, ARENA_W - 28, ARENA_H - 50, 15, wInfo.color, 'right');
+  neonText(ctx, 'WEAPON', ARENA_W - 262, ARENA_H - 50, 11, '#7fa8c9', 'left');
+  neonText(ctx, wInfo.name, ARENA_W - 28, ARENA_H - 50, 17, wInfo.color, 'right');
   const dashFrac = dashReadyFraction(G);
   ctx.save();
   ctx.fillStyle = 'rgba(255,255,255,0.14)';
-  ctx.fillRect(ARENA_W - 262, ARENA_H - 34, 140, 5);
+  ctx.fillRect(ARENA_W - 262, ARENA_H - 36, 150, 7);
   ctx.fillStyle = dashFrac >= 1 ? '#37e6ff' : '#2a6f8f';
   ctx.shadowColor = '#37e6ff';
-  ctx.shadowBlur = dashFrac >= 1 ? 8 : 0;
-  ctx.fillRect(ARENA_W - 262, ARENA_H - 34, 140 * dashFrac, 5);
+  ctx.shadowBlur = dashFrac >= 1 ? 9 : 0;
+  ctx.fillRect(ARENA_W - 262, ARENA_H - 36, 150 * dashFrac, 7);
   ctx.restore();
   neonText(
     ctx,
     dashFrac >= 1 ? 'DASH READY · SHIFT' : 'DASH CHARGING…',
-    ARENA_W - 28, ARENA_H - 20, 11,
+    ARENA_W - 28, ARENA_H - 19, 13,
     dashFrac >= 1 ? '#37e6ff' : '#7fa8c9', 'right',
   );
 
   // Best score, small, bottom-centre.
   neonText(ctx, 'BEST ' + formatScore(Math.max(G.best, G.score)), ARENA_W / 2, ARENA_H - 18, 13, '#5f7f9e');
 
-  // Boss health bar.
+  // Opening-wave control strip: the first two waves carry the
+  // full control legend at the bottom centre, so a first-time
+  // pilot learns by playing instead of memorising the title.
+  // It retires after wave 2 — by then the hands know.
+  if (G.wave <= 2 && G.state === 'playing') {
+    ctx.save();
+    ctx.fillStyle = 'rgba(2,6,20,0.55)';
+    ctx.beginPath();
+    ctx.roundRect(ARENA_W / 2 - 330, ARENA_H - 62, 660, 32, 9);
+    ctx.fill();
+    ctx.restore();
+    neonText(
+      ctx,
+      'WASD MOVE · MOUSE AIM + FIRE · SHIFT DASH · B BOMB · SKIM FIRE TO GRAZE',
+      ARENA_W / 2, ARENA_H - 46, 13, '#bfe9ff',
+    );
+  }
+
+  // Boss health bar, below the taller score block.
   if (G.boss && !G.boss.dead) {
     const frac2 = bossHpFraction(G.boss);
     const w = 640;
     const x = ARENA_W / 2 - w / 2;
-    const y = 126;
+    const y = 162;
     neonText(ctx, BOSS_NAME, ARENA_W / 2, y - 12, 17, '#ff4fd8');
     ctx.save();
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
@@ -283,7 +367,8 @@ export function drawHUD(G, ctx) {
   }
 
   // Active mid-wave event chip + countdown bar, top centre.
-  if (G.event) {
+  // Live-combat states only, like the vortex chip below.
+  if (G.event && (G.state === 'playing' || G.state === 'warning')) {
     const label = G.event.kind === 'rush' ? 'GEOM RUSH — CHAIN ×2' : 'VORTEX SURGE';
     const color = G.event.kind === 'rush' ? '#5dff7a' : '#c084fc';
     const total = G.event.kind === 'rush' ? 12 : 10;
@@ -291,18 +376,37 @@ export function drawHUD(G, ctx) {
     ctx.save();
     ctx.fillStyle = 'rgba(2,6,20,0.55)';
     ctx.beginPath();
-    ctx.roundRect(ARENA_W / 2 - 150, 118, 300, 34, 9);
+    ctx.roundRect(ARENA_W / 2 - 150, 146, 300, 34, 9);
     ctx.fill();
     ctx.restore();
-    neonText(ctx, label, ARENA_W / 2, 130, 15, color);
+    neonText(ctx, label, ARENA_W / 2, 158, 15, color);
     ctx.save();
     ctx.fillStyle = 'rgba(255,255,255,0.14)';
-    ctx.fillRect(ARENA_W / 2 - 110, 142, 220, 5);
+    ctx.fillRect(ARENA_W / 2 - 110, 170, 220, 5);
     ctx.fillStyle = color;
     ctx.shadowColor = color;
     ctx.shadowBlur = 7;
-    ctx.fillRect(ARENA_W / 2 - 110, 142, 220 * fracE, 5);
+    ctx.fillRect(ARENA_W / 2 - 110, 170, 220 * fracE, 5);
     ctx.restore();
+  }
+
+  // Vortex-current chip: while the ship rides the Eye's band, a
+  // gold pill under the score block names the bonus being earned.
+  // It stacks below the event chip when both are live, stays
+  // clear of the boss bar's lane, and retires on menu states so
+  // it never ghosts through the draft cards.
+  if (G.vortexRiding && G.player.alive && (G.state === 'playing' || G.state === 'warning')) {
+    const chipY = (G.boss && !G.boss.dead) ? 196 : G.event ? 188 : 146;
+    ctx.save();
+    ctx.fillStyle = 'rgba(20,14,2,0.62)';
+    ctx.strokeStyle = 'rgba(255,201,77,0.7)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(ARENA_W / 2 - 190, chipY, 380, 30, 9);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    neonText(ctx, '◉ VORTEX CURRENT — DASH RECHARGE ×1.6', ARENA_W / 2, chipY + 15, 14, '#ffd97a');
   }
 
   // VORTEX SURGE gravity well: a swirling accretion disc.
@@ -511,17 +615,19 @@ export function drawTitleScreen(G, ctx) {
   }
 
   // How a run is scored and built, then what to fear.
-  neonText(ctx, '— HOW TO SCORE —', ARENA_W / 2, 492, 14, '#7fa8c9');
-  neonText(ctx, 'Collect green GEOMS to build your CHAIN — the multiplier climbs to ×250', ARENA_W / 2, 518, 15, '#5dff7a', 'center', 'normal');
-  neonText(ctx, 'Every 2 waves: draft 1 of 3 upgrades — 12 stack into your build', ARENA_W / 2, 542, 15, '#d9f2ff', 'center', 'normal');
-  neonText(ctx, 'GRAZE: skim past enemy fire for bonus score — geoms keep the chain alive', ARENA_W / 2, 566, 15, '#7df3ff', 'center', 'normal');
-  neonText(ctx, 'Wave 4+: SHATTERER bursts into shards · LANCER paints a red sight-line — dash to break it', ARENA_W / 2, 596, 14, '#ffb3c1', 'center', 'normal');
-  neonText(ctx, 'Every 5th wave the VORTEX CORE MK-III arrives — shatter it for a bonus draft', ARENA_W / 2, 620, 14, '#ffb3c1', 'center', 'normal');
+  neonText(ctx, '— HOW TO SCORE —', ARENA_W / 2, 490, 14, '#7fa8c9');
+  neonText(ctx, 'Collect green GEOMS to build your CHAIN — the multiplier climbs to ×250', ARENA_W / 2, 514, 15, '#5dff7a', 'center', 'normal');
+  neonText(ctx, 'Every 2 waves: draft 1 of 3 upgrades — 12 stack into your build', ARENA_W / 2, 536, 15, '#d9f2ff', 'center', 'normal');
+  neonText(ctx, 'GRAZE: skim past enemy fire for bonus score — watch the HEAT meter under your chain', ARENA_W / 2, 558, 15, '#7df3ff', 'center', 'normal');
+  neonText(ctx, 'Hot grazes feed the chain less, and past the white tick the chain drains — weave, don\'t park', ARENA_W / 2, 580, 14, '#ffb3c1', 'center', 'normal');
+  neonText(ctx, 'VORTEX EYE: ride the gold current at centre — dash recharges ×1.6 faster there', ARENA_W / 2, 602, 14, '#ffd97a', 'center', 'normal');
+  neonText(ctx, 'Wave 4+: SHATTERER bursts into shards · LANCER paints a red sight-line — dash to break it', ARENA_W / 2, 624, 13, '#ffb3c1', 'center', 'normal');
+  neonText(ctx, 'Every 5th wave the VORTEX CORE MK-III arrives — shatter it for a bonus draft', ARENA_W / 2, 644, 13, '#ffb3c1', 'center', 'normal');
 
   if (Math.floor(G.time * 1.8) % 2 === 0) {
-    neonText(ctx, 'PRESS ENTER', ARENA_W / 2, 656, 30, '#5dff7a');
+    neonText(ctx, 'PRESS ENTER', ARENA_W / 2, 674, 30, '#5dff7a');
   }
-  neonText(ctx, 'BEST  ' + formatScore(G.best), ARENA_W / 2, 694, 18, '#7fa8c9');
+  neonText(ctx, 'BEST  ' + formatScore(G.best), ARENA_W / 2, 704, 18, '#7fa8c9');
   neonText(ctx, 'Survive the waves · Shatter the Vortex Core · ×250 awaits', ARENA_W / 2, 752, 14, '#4d6f8f', 'center', 'normal');
   ctx.restore();
 }
