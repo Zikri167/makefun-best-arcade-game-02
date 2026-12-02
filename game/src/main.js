@@ -1,0 +1,535 @@
+// main.js — boot, game-state machine, fixed-step loop and collisions.
+//
+// NEON VORTEX II — OVERDRIVE is a twin-stick arena shooter: survive
+// escalating waves of neon hostiles, vacuum up geoms to raise the score
+// multiplier, grab weapon capsules, dash through danger and shatter the
+// Vortex Core every fifth wave. This module owns the central game state
+// object (G) that every system reads and writes, resolves player input
+// into control intents, runs the simulation at a fixed 60 Hz, and draws
+// the layered frame: warping grid, pickups, enemies, boss, projectiles,
+// ship, particles, HUD and screen overlays.
+
+import { Rng, seedFromString } from './rng.js';
+import { ARENA_W, ARENA_H, clamp, dist, angleTo } from './vec.js';
+import { Input } from './input.js';
+import { AudioEngine } from './audio.js';
+import { WarpGrid } from './grid.js';
+import { ParticleSystem } from './particles.js';
+import { createPlayer, updatePlayer, hitPlayer, drawPlayer, playerInvulnerable } from './player.js';
+import { updateEnemies, drawEnemies, killEnemy, nearestEnemy, spawnEnemy } from './enemies.js';
+import { createBoss, updateBoss, drawBoss, damageBoss as bossDamage } from './boss.js';
+import { updateWeapons, drawWeapons, leadAngle } from './weapons.js';
+import { updatePowerups, drawPowerups } from './powerups.js';
+import { updateGeoms, drawGeoms } from './geoms.js';
+import { WaveDirector, isBossWave } from './waves.js';
+import { drawHUD, drawOverlays, drawTitleScreen, drawPauseScreen, drawGameOverScreen } from './hud.js';
+import { parseShotParams, stageShot } from './shots.js';
+
+const STEP = 1 / 60;
+const BEST_KEY = 'neon-vortex-ii-best';
+
+// --- canvas ---------------------------------------------------------------
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const dpr = Math.min(2, window.devicePixelRatio || 1);
+canvas.width = ARENA_W * dpr;
+canvas.height = ARENA_H * dpr;
+ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+// --- central state ----------------------------------------------------------
+const shotParams = parseShotParams();
+const seed = shotParams ? seedFromString(shotParams.seedText) : (Date.now() % 2147483647);
+
+const G = {
+  rng: new Rng(seed),
+  input: new Input(canvas),
+  audio: new AudioEngine(),
+  grid: null,
+  particles: null,
+  player: createPlayer(),
+  enemies: [],
+  bullets: [],
+  ebullets: [],
+  missiles: [],
+  geoms: [],
+  powerups: [],
+  boss: null,
+  director: new WaveDirector(),
+  state: 'title',        // title | playing | warning | paused | gameover
+  time: 0,
+  wave: 1,
+  score: 0,
+  best: 0,
+  newBest: false,
+  chain: 0,
+  chainTimer: 0,
+  chainDecay: 0,
+  multiplier: 1,
+  maxMultiplier: 1,
+  kills: 0,
+  geomsCollected: 0,
+  survivalTime: 0,
+  weapon: 'twin',
+  bombs: 2,
+  laserBeam: null,
+  gravityX: 0,
+  gravityY: 0,
+  shake: 0,
+  hitStop: 0,
+  hitFlash: 0,
+  flash: 0,
+  bannerText: '',
+  bannerColor: '#37e6ff',
+  bannerTimer: 0,
+  warningTimer: 0,
+  nextWaveTimer: -1,
+  demoTimer: 0,
+  frozen: false,
+  bossInvuln: false,
+  lastAimAngle: -Math.PI / 2,
+};
+G.grid = new WarpGrid(G.rng);
+G.particles = new ParticleSystem(G.rng);
+G.best = loadBest();
+
+function loadBest() {
+  try {
+    return Math.max(0, parseInt(window.localStorage.getItem(BEST_KEY) || '0', 10) || 0);
+  } catch {
+    return 0;
+  }
+}
+
+function saveBest() {
+  try {
+    window.localStorage.setItem(BEST_KEY, String(G.best));
+  } catch {
+    // Storage may be unavailable (private mode); the run still counts.
+  }
+}
+
+// --- run / wave flow ---------------------------------------------------------
+
+G.startRun = function startRun() {
+  G.enemies = [];
+  G.bullets = [];
+  G.ebullets = [];
+  G.missiles = [];
+  G.geoms = [];
+  G.powerups = [];
+  G.boss = null;
+  G.bossInvuln = false;
+  G.player = createPlayer();
+  G.score = 0;
+  G.newBest = false;
+  G.chain = 0;
+  G.chainTimer = 0;
+  G.chainDecay = 0;
+  G.multiplier = 1;
+  G.maxMultiplier = 1;
+  G.kills = 0;
+  G.geomsCollected = 0;
+  G.survivalTime = 0;
+  G.weapon = 'twin';
+  G.bombs = 2;
+  G.shake = 0;
+  G.hitStop = 0;
+  G.hitFlash = 0;
+  G.flash = 0;
+  G.nextWaveTimer = -1;
+  G.state = 'playing';
+  G.beginWave(1);
+};
+
+G.beginWave = function beginWave(wave) {
+  G.wave = wave;
+  G.nextWaveTimer = -1;
+  if (isBossWave(wave)) {
+    G.state = 'warning';
+    G.warningTimer = 2.6;
+    G.audio.bossAlarm();
+  } else {
+    G.state = 'playing';
+    G.director.startWave(G, wave);
+    G.bannerText = 'WAVE ' + wave;
+    G.bannerColor = '#37e6ff';
+    G.bannerTimer = 2.2;
+    G.audio.waveStart();
+  }
+};
+
+G.beginBossFight = function beginBossFight() {
+  G.state = 'playing';
+  G.boss = createBoss(G, G.wave);
+  G.bannerText = 'VORTEX CORE MK-II';
+  G.bannerColor = '#ff4fd8';
+  G.bannerTimer = 2.2;
+  G.director.active = false;
+};
+
+G.onBossDefeated = function onBossDefeated() {
+  G.boss = null;
+  G.nextWaveTimer = 1.8;
+  G.bannerText = 'CORE SHATTERED!';
+  G.bannerColor = '#ffe14d';
+  G.bannerTimer = 2.2;
+};
+
+G.damageBoss = function damageBoss(dmg, x, y) {
+  if (G.bossInvuln) {
+    G.particles.burst(x, y, '#ff4fd8', 2, angleTo(G.boss.x, G.boss.y, x, y), 0.8, 150);
+    if (G.boss) G.boss.flash = 1;
+    return;
+  }
+  bossDamage(G, dmg, x, y);
+};
+
+function endRun() {
+  G.state = 'gameover';
+  G.newBest = G.score > G.best;
+  if (G.newBest) {
+    G.best = G.score;
+    saveBest();
+  }
+  G.audio.gameOver();
+}
+
+// --- bomb ---------------------------------------------------------------------
+
+function detonateBomb() {
+  if (G.bombs <= 0 || !G.player.alive) return;
+  G.bombs--;
+  const p = G.player;
+  G.audio.bomb();
+  G.flash = 1;
+  G.shake = 24;
+  G.hitStop = Math.max(G.hitStop, 0.07);
+  G.particles.shockwave(p.x, p.y, '#ffffff', 900, 0.7, 8);
+  G.particles.shockwave(p.x, p.y, '#ff6b6b', 620, 0.55, 5);
+  G.grid.applyImpulse(p.x, p.y, 620, 700);
+  G.ebullets.length = 0;
+  // Kill everything, including splitter children spawned mid-blast.
+  let guard = 0;
+  while (guard++ < 4) {
+    const alive = G.enemies.filter((e) => !e.dead && e.spawnIn <= 0);
+    if (alive.length === 0) break;
+    for (const e of alive) killEnemy(G, e, true);
+  }
+  if (G.boss && !G.boss.dead) G.damageBoss(40, G.boss.x, G.boss.y);
+  G.particles.floater(p.x, p.y - 44, 'BOMB!', '#ff6b6b', 26);
+}
+
+// --- collisions -----------------------------------------------------------------
+
+function resolveCollisions() {
+  const p = G.player;
+  if (!p.alive) return;
+
+  // Enemy bodies vs the ship: the enemy dies on impact either way.
+  for (const e of G.enemies) {
+    if (e.dead || e.spawnIn > 0) continue;
+    const rr = (e.radius + p.radius) * 0.88;
+    if (dist(e.x, e.y, p.x, p.y) < rr) {
+      const result = hitPlayer(G);
+      killEnemy(G, e, false);
+      if (result === 'gameover') { endRun(); return; }
+      if (!p.alive) return;
+    }
+  }
+
+  // Enemy orbs vs the ship.
+  for (let i = G.ebullets.length - 1; i >= 0; i--) {
+    const b = G.ebullets[i];
+    if (dist(b.x, b.y, p.x, p.y) < b.radius + p.radius * 0.8) {
+      G.ebullets.splice(i, 1);
+      const result = hitPlayer(G);
+      if (result === 'gameover') { endRun(); return; }
+      if (!p.alive) return;
+    }
+  }
+
+  // Boss hull vs the ship: damage plus a shove away.
+  if (G.boss && !G.boss.dead && G.boss.spawnIn <= 0) {
+    const boss = G.boss;
+    if (dist(boss.x, boss.y, p.x, p.y) < boss.radius + p.radius) {
+      const a = angleTo(boss.x, boss.y, p.x, p.y);
+      p.vx += Math.cos(a) * 420;
+      p.vy += Math.sin(a) * 420;
+      const result = hitPlayer(G);
+      if (result === 'gameover') endRun();
+    }
+  }
+}
+
+// --- simulation -------------------------------------------------------------------
+
+// Title-screen demo battle: enemies hunt a phantom point at arena centre
+// and periodically burst, keeping the backdrop alive behind the title.
+function simulateTitle(dt) {
+  // The phantom prey orbits the arena centre so the demo swarm swirls
+  // across the whole screen instead of clumping in the middle.
+  G.player.x = ARENA_W / 2 + Math.cos(G.time * 0.45) * 260;
+  G.player.y = ARENA_H / 2 + Math.sin(G.time * 0.62) * 170;
+  G.player.alive = true;
+  G.gravityX = 0;
+  G.gravityY = 0;
+  updateEnemies(G, dt);
+  G.demoTimer -= dt;
+  if (G.demoTimer <= 0) {
+    G.demoTimer = G.rng.range(0.5, 1.1);
+    const alive = G.enemies.filter((e) => !e.dead);
+    if (alive.length > 4) {
+      const victim = G.rng.pick(alive);
+      killEnemy(G, victim, false);
+    }
+    if (alive.length < 18) {
+      const types = ['chaser', 'weaver', 'shooter', 'orbiter', 'dasher', 'splitter', 'mini'];
+      const spawned = spawnEnemy(G, G.rng.pick(types), G.rng.range(40, ARENA_W - 40), 40);
+      spawned.spawnIn = 0;
+    }
+  }
+  updateGeoms(G, dt);
+  G.particles.update(dt);
+  G.grid.update(dt);
+}
+
+function simulatePlaying(dt, control) {
+  G.survivalTime += dt;
+  G.gravityX = 0;
+  G.gravityY = 0;
+
+  if (control.bomb) detonateBomb();
+
+  updatePlayer(G, dt, control);
+  updateWeapons(G, dt, control.firing);
+  updateEnemies(G, dt);
+  if (G.boss) updateBoss(G, dt);
+  G.director.update(G, dt);
+  resolveCollisions();
+  updateGeoms(G, dt);
+  updatePowerups(G, dt);
+  G.particles.update(dt);
+  G.grid.update(dt);
+
+  // Wave flow.
+  if (G.state === 'playing') {
+    if (G.nextWaveTimer > 0) {
+      G.nextWaveTimer -= dt;
+      if (G.nextWaveTimer <= 0) G.beginWave(G.wave + 1);
+    } else if (!isBossWave(G.wave) && G.director.isCleared(G)) {
+      G.nextWaveTimer = 1.4;
+      G.bannerText = 'WAVE CLEAR!';
+      G.bannerColor = '#5dff7a';
+      G.bannerTimer = 1.6;
+      // Clear bonus scaled by the surviving multiplier rewards clean play.
+      const bonus = 250 * G.wave * G.multiplier;
+      G.score += bonus;
+      G.particles.floater(ARENA_W / 2, ARENA_H / 2 - 60, 'BONUS +' + bonus.toLocaleString('en-US'), '#5dff7a', 24);
+      G.audio.powerup();
+    }
+  }
+}
+
+G.simulate = function simulate(dt, control) {
+  G.time += dt;
+  G.input.tick(dt);
+  G.bannerTimer = Math.max(0, G.bannerTimer - dt);
+  G.hitFlash = Math.max(0, G.hitFlash - dt * 1.8);
+  G.flash = Math.max(0, G.flash - dt * 2.6);
+  G.shake = Math.max(0, G.shake - dt * 46);
+
+  switch (G.state) {
+    case 'title':
+      simulateTitle(dt);
+      break;
+    case 'warning': {
+      // Player may reposition while the alarm sounds; then the Core drops.
+      G.gravityX = 0;
+      G.gravityY = 0;
+      updatePlayer(G, dt, control);
+      updateWeapons(G, dt, control.firing);
+      updateEnemies(G, dt);
+      resolveCollisions();
+      updateGeoms(G, dt);
+      updatePowerups(G, dt);
+      G.particles.update(dt);
+      G.grid.update(dt);
+      G.warningTimer -= dt;
+      if (G.warningTimer <= 0) G.beginBossFight();
+      break;
+    }
+    case 'playing':
+      simulatePlaying(dt, control);
+      break;
+    case 'gameover':
+      G.gravityX = 0;
+      G.gravityY = 0;
+      updateEnemies(G, dt);
+      updateGeoms(G, dt);
+      G.particles.update(dt);
+      G.grid.update(dt);
+      break;
+    case 'paused':
+      break;
+  }
+
+  const intensity = G.state === 'playing' || G.state === 'warning'
+    ? clamp(Math.floor(G.wave / 3) + (G.boss ? 1 : 0), 0, 3)
+    : 0;
+  G.audio.updateMusic(dt, intensity, G.state === 'playing' || G.state === 'warning' || G.state === 'title');
+};
+
+// --- input resolution -------------------------------------------------------------
+
+function resolveControl() {
+  const input = G.input;
+  const p = G.player;
+  const move = input.moveAxis();
+  let moveX = move.x;
+  let moveY = move.y;
+
+  // Touch steering: glide toward the touch point, auto-aim at threats.
+  if (input.touch) {
+    const d = dist(p.x, p.y, input.touch.x, input.touch.y);
+    if (d > 24) {
+      const a = angleTo(p.x, p.y, input.touch.x, input.touch.y);
+      moveX = Math.cos(a);
+      moveY = Math.sin(a);
+    } else {
+      moveX = 0;
+      moveY = 0;
+    }
+    const target = nearestEnemy(G, p.x, p.y) || G.boss;
+    if (target) G.lastAimAngle = leadAngle(p.x, p.y, target);
+    return { moveX, moveY, aimAngle: G.lastAimAngle, firing: true, dash: false, bomb: false };
+  }
+
+  const aimKeys = input.aimAxis();
+  if (aimKeys) {
+    G.lastAimAngle = Math.atan2(aimKeys.y, aimKeys.x);
+  } else if (input.mouseIsAiming()) {
+    G.lastAimAngle = angleTo(p.x, p.y, input.mouse.x, input.mouse.y);
+  }
+  return {
+    moveX,
+    moveY,
+    aimAngle: G.lastAimAngle,
+    firing: input.firing(),
+    dash: input.dashPressed(),
+    bomb: input.bombPressed(),
+  };
+}
+
+function handleMetaKeys() {
+  const input = G.input;
+  if (input.anyGesture) G.audio.ensure();
+  if (input.mutePressed()) G.audio.setMuted(!G.audio.muted);
+  if (G.state === 'title' && input.wasPressed('Enter')) {
+    G.audio.ensure();
+    G.startRun();
+  } else if ((G.state === 'playing' || G.state === 'warning') && input.wasPressed('KeyP')) {
+    G.state = 'paused';
+  } else if (G.state === 'paused' && input.wasPressed('KeyP')) {
+    // Resume into the warning state only if a boss wave has not yet
+    // spawned its boss; otherwise straight back into play.
+    G.state = isBossWave(G.wave) && !G.boss ? 'warning' : 'playing';
+  } else if (G.state === 'gameover') {
+    if (input.wasPressed('KeyR')) G.startRun();
+    else if (input.wasPressed('Enter')) {
+      G.state = 'title';
+      seedTitleDemo();
+    }
+  }
+}
+
+// Populate the title backdrop with a fresh demo skirmish.
+function seedTitleDemo() {
+  G.enemies = [];
+  G.geoms = [];
+  G.ebullets = [];
+  G.boss = null;
+  G.player = createPlayer();
+  G.demoTimer = 0.6;
+  const types = ['chaser', 'weaver', 'shooter', 'orbiter', 'splitter', 'dasher', 'mini', 'chaser'];
+  for (let i = 0; i < 14; i++) {
+    const e = spawnEnemy(G, types[i % types.length], G.rng.range(60, ARENA_W - 60), G.rng.range(60, ARENA_H - 60));
+    e.spawnIn = 0;
+  }
+}
+
+// --- rendering ----------------------------------------------------------------------
+
+function render() {
+  const shakeX = G.shake > 0 ? G.rng.range(-G.shake, G.shake) : 0;
+  const shakeY = G.shake > 0 ? G.rng.range(-G.shake, G.shake) : 0;
+  ctx.save();
+  ctx.translate(shakeX, shakeY);
+  G.grid.draw(ctx, shakeX, shakeY);
+  drawGeoms(G, ctx);
+  drawPowerups(G, ctx);
+  drawEnemies(G, ctx);
+  drawBoss(G, ctx);
+  drawWeapons(G, ctx);
+  if (G.state !== 'title') drawPlayer(G, ctx);
+  G.particles.draw(ctx);
+  ctx.restore();
+
+  if (G.state === 'playing' || G.state === 'warning' || G.state === 'paused') {
+    drawHUD(G, ctx);
+  }
+  drawOverlays(G, ctx);
+  if (G.state === 'title') drawTitleScreen(G, ctx);
+  else if (G.state === 'paused') drawPauseScreen(G, ctx);
+  else if (G.state === 'gameover') drawGameOverScreen(G, ctx);
+}
+
+// --- main loop ------------------------------------------------------------------------
+
+let lastTimestamp = 0;
+let accumulator = 0;
+
+function frame(timestamp) {
+  requestAnimationFrame(frame);
+  if (G.frozen) {
+    render();
+    return;
+  }
+  if (!lastTimestamp) lastTimestamp = timestamp;
+  let frameDt = (timestamp - lastTimestamp) / 1000;
+  lastTimestamp = timestamp;
+  if (frameDt > 0.25) frameDt = 0.25;
+
+  handleMetaKeys();
+
+  // Hit-stop: freeze the simulation briefly on big impacts while the
+  // last frame stays on screen — pure impact feel.
+  if (G.hitStop > 0) {
+    G.hitStop -= frameDt;
+    render();
+    return;
+  }
+
+  accumulator += frameDt;
+  let steps = 0;
+  while (accumulator >= STEP && steps < 5) {
+    G.simulate(STEP, resolveControl());
+    accumulator -= STEP;
+    steps++;
+  }
+  if (steps === 5) accumulator = 0;
+  G.input.clearPressed();
+  render();
+}
+
+// --- boot -----------------------------------------------------------------------------
+
+// Exposed for automated smoke tests and curious consoles; the game
+// itself never reads it back.
+window.__neonVortex = G;
+
+if (shotParams) {
+  stageShot(G, shotParams.shot);
+} else {
+  seedTitleDemo();
+}
+requestAnimationFrame(frame);
