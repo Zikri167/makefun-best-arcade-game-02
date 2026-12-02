@@ -1,10 +1,10 @@
 // geoms.js — the multiplier economy: green shards dropped by kills.
 //
-// Destroyed enemies scatter geoms that drift, then magnetise toward the
-// player. Each collected geom extends the chain and refreshes its timer;
-// the multiplier is derived from the chain length (roughly +1 per eight
-// geoms, climbing past ×100 on long chains). Let the timer lapse and the
-// chain bleeds away, so aggressive geom routing is the core scoring skill.
+// Destroyed enemies scatter geoms that magnetise toward the
+// player. Each collected geom extends the chain and refreshes its
+// timer; the multiplier derives from chain length (+1 per eight
+// geoms, past ×100 on long chains). Let the timer lapse and the
+// chain bleeds away — aggressive geom routing is the core skill.
 
 import { TAU, dist, clamp } from './vec.js';
 import { drawGeom } from './render.js';
@@ -48,9 +48,8 @@ export function chainFraction(G) {
 export function updateGeoms(G, dt) {
   const p = G.player;
 
-  // Chain decay: once the timer lapses, geoms bleed off the chain at a
-  // rate that grows the longer the drought lasts. During a GEOM RUSH
-  // the chain is frozen — the event is a pure scoring window.
+  // Chain decay: once the timer lapses the chain bleeds faster the
+  // longer the drought; GEOM RUSH freezes decay entirely.
   const rushing = G.event && G.event.kind === 'rush';
   if (G.chain > 0 && !rushing) {
     G.chainTimer -= dt;

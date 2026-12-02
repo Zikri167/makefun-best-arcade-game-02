@@ -13,8 +13,10 @@ three stacking upgrades from a pool of twelve. Thirteen enemy species —
 including the crystal **Shatterer** that bursts into needle shards and
 the railgun **Lancer** that paints a sight-line before firing — mid-wave
 events (geom rain and gravity wells), and a three-phase VORTEX CORE
-MK-III boss every fifth wave. Draft a build. Chain the geoms. Shatter
-the Core.
+MK-III boss every fifth wave. Enemy fire that shaves past your ship
+without hitting pays a **graze** bonus — score and chain for flying
+the brave line through bullet curtains. Draft a build. Chain the
+geoms. Shatter the Core.
 
 ## How to play
 
@@ -32,6 +34,10 @@ geoms that spiral into your ship; collecting them feeds the chain that
 drives your score multiplier (milestone banners at ×10/25/50/100…).
 Taking a hit costs a life (a shield absorbs one hit) and drops your
 weapon back to the twin cannon — but drafted upgrades are permanent.
+Skimming close past enemy orbs and railgun bolts without touching
+them **grazes**: each near miss pays bonus score (× your multiplier)
+and feeds the chain, once per projectile — the game-over screen
+counts your grazes.
 
 ## The draft
 

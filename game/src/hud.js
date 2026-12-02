@@ -1,11 +1,10 @@
 // hud.js — score economy helpers, the in-game HUD and all menu screens.
 //
-// The HUD keeps the score huge and central (it is the game's headline),
-// the multiplier and its chain timer directly beneath it, lives as ship
-// icons top-left, wave + remaining hostiles top-right, bomb stock and the
-// active weapon along the bottom, and a full-width boss bar during boss
-// fights. Title, pause and game-over screens are drawn here too, all in
-// layered neon type with glow passes.
+// The HUD keeps the score huge and central, the multiplier and
+// chain timer beneath it, lives as ship icons top-left, wave +
+// hostiles top-right, bombs and weapon along the bottom, and a
+// full-width boss bar during boss fights. Title, draft, pause and
+// game-over screens are drawn here too, in layered neon type.
 
 import { TAU, ARENA_W, ARENA_H, clamp, formatScore, formatTime } from './vec.js';
 import { chainFraction } from './geoms.js';
@@ -17,8 +16,7 @@ import {
   shieldRegenFraction, bombCapacity,
 } from './upgrades.js';
 
-// Award points for a kill: base value scaled by the live multiplier,
-// with a floating label whose colour heats up as the multiplier grows.
+// Award kill points: base × multiplier, label heating with it.
 export function addScore(G, base, x, y) {
   const gained = base * G.multiplier;
   G.score += gained;
@@ -88,8 +86,7 @@ function drawBombIcon(ctx, x, y, filled) {
 export function drawHUD(G, ctx) {
   const p = G.player;
 
-  // Dark backing behind the headline score block so dense action
-  // behind it never eats the numbers.
+  // Dark backing behind the score block so action never eats it.
   ctx.save();
   ctx.fillStyle = 'rgba(2,6,20,0.42)';
   ctx.beginPath();
@@ -134,8 +131,7 @@ export function drawHUD(G, ctx) {
     ctx.restore();
   }
 
-  // Draft build, under the lives: one glyph tile per owned upgrade,
-  // stack count as pips. This is the run's identity at a glance.
+  // Draft build under the lives: one glyph tile per owned upgrade.
   const owned = ownedUpgrades(G);
   if (owned.length > 0) {
     neonText(ctx, 'BUILD', 30, 92, 11, '#7fa8c9', 'left');
@@ -223,8 +219,7 @@ export function drawHUD(G, ctx) {
     ctx.restore();
   }
 
-  // Active mid-wave event chip + countdown bar (top centre, under
-  // the chain readout) so the scoring window is always legible.
+  // Active mid-wave event chip + countdown bar, top centre.
   if (G.event) {
     const label = G.event.kind === 'rush' ? 'GEOM RUSH — CHAIN ×2' : 'VORTEX SURGE';
     const color = G.event.kind === 'rush' ? '#5dff7a' : '#c084fc';
@@ -306,11 +301,9 @@ export function drawHUD(G, ctx) {
   }
 }
 
-// Edge-of-screen threat arrows. The arena is one screen, but a lancer
-// painting its sight-line from a far corner or a shatterer grinding in
-// from the opposite edge is easy to miss mid-swarm: high-threat
-// hostiles farther than 480 px get a coloured arrow clamped to the
-// screen border, pulsing while a lancer is about to fire.
+// Edge-of-screen threat arrows: high-threat hostiles farther than
+// 480 px get a coloured arrow clamped to the screen border,
+// pulsing while a lancer is about to fire.
 function drawThreatIndicators(G, ctx) {
   if (G.state !== 'playing' && G.state !== 'warning') return;
   const p = G.player;
@@ -396,9 +389,8 @@ export function drawTitleScreen(G, ctx) {
   ctx.fillStyle = 'rgba(2,3,12,0.42)';
   ctx.fillRect(0, 0, ARENA_W, ARENA_H);
 
-  // Readability panel: a dark glass slab behind the whole title block
-  // so demo-battle entities can never crawl over the text. Cyan edge
-  // glow + corner ticks keep it inside the neon language.
+  // Readability panel: a dark glass slab behind the title block so
+  // demo-battle entities can never crawl over the text.
   const panelX = ARENA_W / 2 - 400;
   const panelY = 118;
   const panelW = 800;
@@ -450,19 +442,19 @@ export function drawTitleScreen(G, ctx) {
 
   neonText(ctx, 'Every 2 waves: draft 1 of 3 upgrades — 12 to stack into a build', ARENA_W / 2, 538, 15, '#5dff7a', 'center', 'normal');
   neonText(ctx, 'Beware the SHATTERER and the railgun LANCER from wave 4', ARENA_W / 2, 564, 15, '#ffb3c1', 'center', 'normal');
+  neonText(ctx, 'Graze enemy fire — skim past orbs for bonus score + chain', ARENA_W / 2, 590, 15, '#7df3ff', 'center', 'normal');
 
   if (Math.floor(G.time * 1.8) % 2 === 0) {
-    neonText(ctx, 'PRESS ENTER', ARENA_W / 2, 612, 32, '#5dff7a');
+    neonText(ctx, 'PRESS ENTER', ARENA_W / 2, 622, 32, '#5dff7a');
   }
   neonText(ctx, 'BEST  ' + formatScore(G.best), ARENA_W / 2, 706, 20, '#7fa8c9');
   neonText(ctx, 'Survive the waves · Shatter the Vortex Core · ×250 awaits', ARENA_W / 2, 742, 14, '#4d6f8f', 'center', 'normal');
   ctx.restore();
 }
 
-// The between-wave draft: three upgrade cards over the frozen arena.
-// Cards rise in with a stagger, the hovered card lifts and brightens,
-// and the picked card flashes while the others dim. Key hints (1/2/3)
-// sit on each card; the current build is summarised underneath.
+// The between-wave draft: three upgrade cards over the frozen
+// arena, rising in with a stagger; the hovered card lifts, key
+// hints sit on each card, the current build summarised below.
 export function drawDraftScreen(G, ctx) {
   const draft = G.draft;
   if (!draft) return;
@@ -600,13 +592,14 @@ export function drawGameOverScreen(G, ctx) {
     ['TOTAL KILLS', formatScore(G.kills)],
     ['MAX MULTIPLIER', '×' + G.maxMultiplier],
     ['GEOMS COLLECTED', formatScore(G.geomsCollected)],
+    ['GRAZES', formatScore(G.grazes || 0)],
     ['TIME SURVIVED', formatTime(G.survivalTime)],
   ];
-  let y = 386;
+  let y = 380;
   for (const [k, v] of stats) {
     neonText(ctx, k, ARENA_W / 2 - 26, y, 18, '#9fc6e8', 'right');
     neonText(ctx, v, ARENA_W / 2 + 26, y, 20, '#ffffff', 'left');
-    y += 36;
+    y += 34;
   }
 
   // The run's final build, so a death still tells its story.

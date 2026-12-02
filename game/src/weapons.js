@@ -1,12 +1,10 @@
-// weapons.js — the player's arsenal: twin cannon, spread, rapid, laser
-// and homing missiles, plus all projectile simulation and collision.
+// weapons.js — the player's arsenal: twin cannon, spread, rapid,
+// laser and homing missiles, plus all projectile simulation.
 //
-// Weapon power-ups replace the current weapon and last until the player
-// takes a hit, which drops it back to the twin cannon (see player.js).
-// The laser is a piercing beam resolved by segment distance each tick;
-// missiles steer toward the nearest enemy and detonate with splash
-// damage. Enemy orbs are simulated here too so all projectile-vs-world
-// logic lives in one place.
+// Weapon power-ups last until a hit drops the ship back to the
+// twin cannon. The laser is a piercing beam resolved by segment
+// distance; missiles steer and detonate with splash. Enemy orbs
+// are simulated here too, keeping projectile logic in one place.
 
 import { TAU, ARENA_W, ARENA_H, angleTo, dist, turnToward, distToSegment } from './vec.js';
 import { drawPlayerBullet, drawEnemyBullet, drawMissile, drawLaserBeam } from './render.js';
@@ -115,9 +113,8 @@ function fireVolley(G) {
   p.vy -= Math.sin(a) * 7;
 }
 
-// The piercing laser: find the farthest point along the aim ray inside
-// the arena, damage everything near the segment, remember the beam for
-// drawing this frame.
+// The piercing laser: march the aim ray to the arena wall, damage
+// everything near the segment, remember the beam for drawing.
 function updateLaser(G, dt, firing) {
   G.laserBeam = null;
   if (G.weapon !== 'laser' || !firing || !G.player.alive) return;

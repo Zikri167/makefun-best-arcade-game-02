@@ -1,8 +1,7 @@
 // vec.js — small 2D math helpers shared by every system.
 //
-// The game works in a fixed 1280×800 logical arena; positions are plain
-// {x, y} objects and velocities are pixels-per-second. These helpers keep
-// the hot loops readable without allocating vectors everywhere.
+// Fixed 1280×800 arena; positions are plain {x, y}, velocities
+// pixels-per-second. Helpers keep hot loops allocation-free.
 
 export const TAU = Math.PI * 2;
 export const ARENA_W = 1280;
@@ -16,8 +15,7 @@ export function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
-// Frame-rate independent exponential approach: move `a` toward `b` with
-// the given responsiveness (higher = snappier) over dt seconds.
+// Frame-rate independent exponential approach toward `b`.
 export function approach(a, b, responsiveness, dt) {
   return lerp(a, b, 1 - Math.exp(-responsiveness * dt));
 }
@@ -69,8 +67,7 @@ export function pulse(t) {
   return Math.sin(clamp(t, 0, 1) * Math.PI);
 }
 
-// Distance from point (px, py) to the segment (x1, y1)-(x2, y2), plus
-// the clamped projection parameter. Used by the piercing laser.
+// Distance from a point to a segment (used by the laser).
 export function distToSegment(px, py, x1, y1, x2, y2) {
   const dx = x2 - x1;
   const dy = y2 - y1;

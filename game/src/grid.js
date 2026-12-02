@@ -1,11 +1,9 @@
 // grid.js — the reactive background: warping grid, nebula and starfield.
 //
-// The signature look of the arena-shooter genre is a springy lattice that
-// ripples away from every explosion and bends toward gravity wells. We
-// model the grid as points on springs: each point is pulled back to its
-// rest position, damped, and coupled to its neighbours so impulses travel
-// as waves. Behind it sit two parallax star layers and a slowly drifting
-// nebula painted from soft radial gradients.
+// A springy lattice ripples away from explosions and bends toward
+// gravity wells: points are pulled to rest, damped, and coupled to
+// neighbours so impulses travel as waves, over parallax stars and
+// a slowly drifting nebula.
 
 import { ARENA_W, ARENA_H, clamp } from './vec.js';
 
@@ -170,8 +168,7 @@ export class WarpGrid {
       }
     }
     ctx.stroke();
-    // Brighter nodes where the grid is displaced the most — the ripple
-    // crests glow, which sells the wave motion in still frames too.
+    // Brighter nodes where the grid is displaced most.
     ctx.globalCompositeOperation = 'lighter';
     ctx.fillStyle = 'rgba(120, 190, 255, 0.5)';
     for (const p of this.points) {

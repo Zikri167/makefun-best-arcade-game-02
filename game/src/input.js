@@ -1,12 +1,9 @@
 // input.js — keyboard + mouse capture for the twin-stick controls.
 //
-// Movement comes from WASD or the arrow keys. Aiming normally follows the
-// mouse, but if the mouse has not moved recently the IJKL keys take over as
-// a keyboard aim stick, so the game stays fully playable without a mouse.
-// Firing is left mouse button or Space (held = continuous fire). Dash is
-// Shift or right mouse button; bomb is B or E. Enter starts, P pauses and
-// R restarts after game over. Edge-triggered presses are queued so the
-// fixed-step simulation can consume them exactly once.
+// Movement: WASD/arrows. Aim follows the mouse, or IJKL when the
+// mouse is idle. Fire: left button or Space. Dash: Shift/right
+// button; bomb: B/E; Enter starts, P pauses, R retries. Presses
+// are edge-queued so the fixed-step sim consumes them once.
 
 const GAME_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD',

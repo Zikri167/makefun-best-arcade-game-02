@@ -1,16 +1,12 @@
 // rng.js — deterministic seeded random number generation.
 //
-// Every random decision in NEON VORTEX II (spawns, particle spray, enemy
-// jitter, power-up drops) flows through one seeded generator so that the
-// staged screenshot scenes are perfectly reproducible: the same seed always
-// produces the same battlefield. We use mulberry32, a tiny 32-bit generator
-// with good avalanche behaviour for game work, wrapped in a small helper
-// class with the range/pick/chance conveniences the other systems need.
+// Every random decision flows through one seeded mulberry32
+// generator so staged screenshot scenes are perfectly
+// reproducible: the same seed always produces the same battle.
 
 export class Rng {
   constructor(seed) {
-    // mulberry32 keeps a single 32-bit state word; normalise any incoming
-    // seed (number or numeric string) into that range.
+    // mulberry32 keeps a single 32-bit state word.
     this.state = (Number(seed) >>> 0) || 0x9e3779b9;
   }
 
@@ -71,8 +67,7 @@ export class Rng {
     return { x: Math.cos(a) * r, y: Math.sin(a) * r };
   }
 
-  // Derive an independent child generator (e.g. a dedicated stream for
-  // cosmetic randomness that must not perturb gameplay rolls).
+  // Derive an independent child generator.
   fork() {
     return new Rng((this.next() * 4294967296) >>> 0);
   }
@@ -90,8 +85,7 @@ export class Rng {
   }
 }
 
-// Turn an arbitrary string (e.g. a ?seed= query value) into a 32-bit seed.
-// FNV-1a hashing gives stable, well-spread seeds for textual input.
+// Turn a string (e.g. ?seed=) into a 32-bit seed via FNV-1a.
 export function seedFromString(text) {
   let hash = 0x811c9dc5;
   const s = String(text);

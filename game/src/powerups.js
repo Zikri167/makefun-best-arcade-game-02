@@ -1,10 +1,9 @@
 // powerups.js — falling upgrade capsules: weapons, shield, bombs, lives.
 //
-// Certain kills drop a spinning letter capsule. Weapon capsules swap the
-// current gun (lost again on the next hit); SHIELD wraps the ship in a
-// one-hit bubble; BOMB adds a screen-clearing charge; LIFE is a rare
-// extra ship. Capsules drift slowly, glow through the particle noise,
-// and expire after a while so the player must route to grab them.
+// Certain kills drop a spinning letter capsule: weapons swap the
+// gun (lost on the next hit), SHIELD adds a one-hit bubble, BOMB
+// a screen-clearing charge, LIFE a rare extra ship. Capsules
+// drift and expire, so the player must route to grab them.
 
 import { TAU, dist } from './vec.js';
 import { drawPowerup } from './render.js';
@@ -23,8 +22,7 @@ export const POWERUP_DEFS = {
 
 const WEAPON_KINDS = ['spread', 'rapid', 'laser', 'missiles'];
 
-// Drop chances tuned so a power-up appears roughly every 12–18 kills,
-// with carriers and shooters more generous than fodder.
+// Drop chances: a power-up roughly every 12–18 kills.
 export function maybeDropPowerup(G, enemy) {
   let chance = 0.035;
   if (enemy.type === 'carrier') chance = 1;

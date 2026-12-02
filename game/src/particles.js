@@ -1,12 +1,9 @@
 // particles.js — explosions, sparks, shockwaves and floating score text.
 //
-// Juice lives here: when an enemy dies it bursts into shape shards (short
-// glowing line segments flung outward), a spray of sparks, and an
-// expanding shockwave ring, while a floating "+N" score label drifts up
-// tinted by the current multiplier. Everything is drawn additively so
-// overlapping effects bloom into white-hot cores — the full-screen
-// fireworks look the genre is famous for. A hard cap keeps the frame rate
-// safe even during bomb detonations.
+// Juice lives here: a dying enemy bursts into shape shards, sparks
+// and an expanding shockwave ring while a "+N" label drifts up
+// tinted by the multiplier. Everything draws additively so effects
+// bloom into white-hot cores; a hard cap keeps the frame rate safe.
 
 import { TAU, clamp } from './vec.js';
 
@@ -22,9 +19,7 @@ export class ParticleSystem {
     this.bolts = [];       // chain-lightning arcs (jagged polylines)
   }
 
-  // A jagged lightning arc between two points. Segment midpoints are
-  // displaced perpendicular to the line with seeded jitter, so the
-  // same seed always draws the same bolt.
+  // A jagged lightning arc; seeded jitter keeps it reproducible.
   bolt(x1, y1, x2, y2, color = '#c4b5fd') {
     const rng = this.rng;
     const segments = 7;
@@ -53,8 +48,7 @@ export class ParticleSystem {
     this.particles.push(p);
   }
 
-  // A full enemy-death explosion: radial sparks plus elongated shards
-  // tinted with the victim's colour.
+  // A full enemy-death explosion: sparks plus coloured shards.
   explode(x, y, color, scale = 1) {
     const rng = this.rng;
     const sparks = Math.round(26 * scale);

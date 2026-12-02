@@ -2,19 +2,20 @@
 //
 // The game accepts ?shot=title|wave|upgrade|boss|gameover&seed=N. In
 // shot mode the battlefield is built from the seeded RNG, simulated
-// forward with an autopilot pilot so the action looks genuinely played
-// (bullets in flight, explosions mid-bloom, geoms streaming), then
-// frozen at the peak moment. The v3 scenes deliberately stage the new
-// systems: the wave shot shows a cracked shatterer, a lancer painting
-// its sight-line, chain lightning and a GEOM RUSH; the upgrade shot
-// freezes the three-card draft mid-hover. A readiness flag
+// forward so the action looks genuinely played (bullets in flight, an
+// explosion mid-bloom, geoms streaming), then frozen at the peak
+// moment. The v4 scenes are composed for legibility first: the wave
+// cover keeps the ship centred under a clean HUD with a graze popup
+// fresh beside it, the boss frame holds the Core at 62% hull with
+// its geometry un-flashed and the laser chewing its flank, the
+// upgrade frame freezes the three-card draft mid-hover, and the
+// game-over frame recaps a rich finished run. A readiness flag
 // (body[data-ready] + window.__shotReady) tells the headless
 // screenshot runner exactly when to capture.
 
-import { ARENA_W, ARENA_H, angleTo, clamp, dist } from './vec.js';
-import { spawnEnemy, spawnSnake, killEnemy, nearestEnemy, enemyCount } from './enemies.js';
-import { stageFormation } from './waves.js';
-import { spawnGeoms } from './geoms.js';
+import { ARENA_W, ARENA_H, TAU, angleTo, clamp, dist } from './vec.js';
+import { spawnEnemy, spawnSnake, killEnemy, nearestEnemy } from './enemies.js';
+import { spawnGeoms, multiplierOf } from './geoms.js';
 import { spawnPowerup } from './powerups.js';
 import { leadAngle } from './weapons.js';
 
@@ -85,6 +86,25 @@ export function autopilotControl(G, opts = {}) {
   };
 }
 
+// Stage one graze: an enemy orb on a line that shaves past the ship
+// on the side away from its gunfire, close enough to pay the graze
+// bonus but clear of the hit circle. The caller runs ~15 steps
+// afterwards so the GRAZE popup is still fresh beside the ship when
+// the frame freezes.
+export function stageGrazePass(G) {
+  const p = G.player;
+  G.ebullets.push({
+    x: p.x - 64,
+    y: p.y + 26,
+    vx: 330,
+    vy: -20,
+    radius: 6,
+    color: '#ff9f1c',
+    seed: G.rng.range(0, TAU),
+    life: 6,
+  });
+}
+
 function runSteps(G, steps, controlFn) {
   for (let i = 0; i < steps; i++) {
     G.simulate(STEP, controlFn(G));
@@ -96,394 +116,491 @@ function freeze(G) {
   G.frozen = true;
   G.shake = 0;
   G.hitStop = 0;
+  G.flash = 0;
+  G.hitFlash = 0;
   document.body.dataset.ready = '1';
   window.__shotReady = true;
 }
 
-function stageTitle(G) {
+// Spawn an enemy already materialised, ready for the camera.
+function placeEnemy(G, type, x, y) {
+  const e = spawnEnemy(G, type, x, y);
+  e.spawnIn = 0;
+  e.flash = 0;
+  return e;
+}
+
+// Drop one resting geom at an exact spot (composed loot, not confetti).
+function placeGeom(G, x, y) {
+  G.geoms.push({
+    x, y, vx: 0, vy: 0,
+    seed: G.rng.range(0, TAU),
+    life: 14,
+    magnet: 0,
+  });
+}
+
+// Place one enemy orb mid-flight.
+function placeOrb(G, x, y, vx, vy, color = '#ff9f1c', radius = 6) {
+  G.ebullets.push({
+    x, y, vx, vy, radius, color,
+    seed: G.rng.range(0, TAU),
+    life: 6,
+  });
+}
+
+// Hold a lancer in its aim telegraph, sight-line painted on the ship.
+function pinLancerAim(G, lancer, stateTime = 0.52) {
+  lancer.state = 'aim';
+  lancer.stateTime = stateTime;
+  lancer.aimAngle = angleTo(lancer.x, lancer.y, G.player.x, G.player.y);
+  lancer.aimX = lancer.x + Math.cos(lancer.aimAngle) * 720;
+  lancer.aimY = lancer.y + Math.sin(lancer.aimAngle) * 720;
+  lancer.angle = lancer.aimAngle;
+  lancer.vx = 0;
+  lancer.vy = 0;
+}
+
+// Lock the headline scoring numbers for the capture.
+function lockChain(G, chain) {
+  G.chain = chain;
+  G.chainTimer = 4;
+  G.chainDecay = 0;
+  G.multiplier = multiplierOf(G);
+  if (G.multiplier > G.maxMultiplier) G.maxMultiplier = G.multiplier;
+}
+
+// Keep only the floating labels the composition calls for.
+function pruneFloaters(G, keep) {
+  G.particles.floaters = G.particles.floaters.filter(keep);
+}
+
+// Hand the arena to the staging: no director spawns, no banners, no
+// mid-wave event chip competing with the headline HUD.
+function clearStagingField(G) {
+  G.director.active = false;
+  G.director.queue = [];
+  G.director.budgetLeft = 0;
+  G.event = null;
+  G.well = null;
+  G.bannerTimer = 0;
+  G.nextWaveTimer = -1;
+}
+
+export function stageTitleShot(G) {
   G.state = 'title';
   G.time = 10; // keeps the PRESS ENTER prompt visible in the capture
-  G.best = 184520;
+  G.best = 391200;
   // A living demo battle behind the title type.
   const types = ['chaser', 'weaver', 'shooter', 'orbiter', 'splitter', 'dasher', 'mini', 'carrier', 'shatterer', 'lancer'];
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 22; i++) {
     const e = spawnEnemy(G, G.rng.pick(types), G.rng.range(60, ARENA_W - 60), G.rng.range(60, ARENA_H - 60));
     e.spawnIn = 0;
   }
-  spawnSnake(G, 240, 140, 7);
-  spawnSnake(G, ARENA_W - 240, ARENA_H - 140, 6);
+  spawnSnake(G, 240, 140, 6);
   spawnEnemy(G, 'mine', 210, 620).spawnIn = 0;
-  spawnEnemy(G, 'mine', ARENA_W - 210, 180).spawnIn = 0;
   for (const e of G.enemies) e.spawnIn = 0;
-  runSteps(G, 170, () => ({ moveX: 0, moveY: 0, aimAngle: -Math.PI / 2, firing: false, dash: false, bomb: false }));
-  // Staggered explosions for colour behind the title.
+  const idle = () => ({ moveX: 0, moveY: 0, aimAngle: -Math.PI / 2, firing: false, dash: false, bomb: false });
+  runSteps(G, 150, idle);
   const victims = G.enemies.filter((e) => !e.dead);
-  for (let i = 0; i < 4 && i < victims.length; i++) {
-    const v = victims[Math.floor((i / 4) * victims.length)];
-    G.particles.explode(v.x, v.y, v.color, 1.35);
-    G.particles.shockwave(v.x, v.y, v.color, 90, 0.4, 3);
-    spawnGeoms(G, v.x, v.y, 5);
-    runSteps(G, 6, () => ({ moveX: 0, moveY: 0, aimAngle: -Math.PI / 2, firing: false, dash: false, bomb: false }));
+  for (let i = 0; i < 3 && i < victims.length; i++) {
+    const v = victims[Math.floor((i / 3) * victims.length)];
+    G.particles.explode(v.x, v.y, v.color, 1.3);
+    spawnGeoms(G, v.x, v.y, 4);
+    runSteps(G, 6, idle);
   }
-  runSteps(G, 8, () => ({ moveX: 0, moveY: 0, aimAngle: -Math.PI / 2, firing: false, dash: false, bomb: false }));
+  runSteps(G, 8, idle);
   G.time = 10;
   freeze(G);
 }
 
-function stageWave(G) {
+// The cover frame: a clean mid-wave fight a stranger can read at a
+// glance — big score, lives and shield top-left, wave and hostiles
+// top-right, the ship centred in its ring with a graze popup fresh
+// beside it, one explosion blooming, and every marquee enemy on
+// stage without a single overlapping score label.
+export function stageWaveCoverShot(G) {
   G.startRun();
   G.wave = 9;
-  G.director.active = false; // staging controls the population directly
-  G.score = 284750;
+  clearStagingField(G);
   G.best = 391200;
-  G.chain = 368;             // → multiplier ×47
-  G.chainTimer = 4;
-  G.multiplier = 47;
-  G.maxMultiplier = 52;
-  G.weapon = 'spread';
-  G.bombs = 4;
-  G.player.lives = 3;
-  G.kills = 412;
+  G.kills = 418;
   G.geomsCollected = 1310;
+  G.grazes = 96;
   G.survivalTime = 238;
-  G.bannerTimer = 0;
+  G.weapon = 'spread';
+  G.bombs = 3;
+  G.player.lives = 3;
   G.player.invuln = 999;   // the staged pilot must survive filming
   G.player.shield = true;  // shield ring reads beautifully in stills
-  // A mid-run build: the HUD tiles and the wider spread tell the story.
-  G.upgrades.stacks.extraShot = 1;
-  G.upgrades.stacks.pierce = 1;
-  G.upgrades.stacks.lightning = 2;
-  G.upgrades.stacks.magnet = 1;
-  G.upgrades.stacks.rapidFire = 1;
-  G.upgrades.picks = 4;
-  // GEOM RUSH in progress: rain + the event chip in the HUD.
-  G.event = { kind: 'rush', timer: 8.4, spawnTimer: 0 };
-
-  // Build a dense mixed battlefield from every formation at once.
-  stageFormation(G, 'ring', 14);
-  stageFormation(G, 'wall', 10);
-  stageFormation(G, 'spiral', 12);
-  stageFormation(G, 'pincers', 10);
-  stageFormation(G, 'rain', 8);
-  spawnSnake(G, 300, 120, 8);
-  spawnEnemy(G, 'carrier', 1020, 170).spawnIn = 0;
-  spawnEnemy(G, 'mine', 360, 560).spawnIn = 0;
-  spawnEnemy(G, 'mine', 940, 600).spawnIn = 0;
-  // The new archetypes, placed for the camera: a cracked shatterer
-  // upper-left, lancers on both flanks, fresh shards mid-burst.
-  const shatterer = spawnEnemy(G, 'shatterer', 300, 210);
-  shatterer.spawnIn = 0;
-  shatterer.hp = Math.round(shatterer.maxHp * 0.4);
-  const lancerL = spawnEnemy(G, 'lancer', 120, 430);
-  lancerL.spawnIn = 0;
-  const lancerR = spawnEnemy(G, 'lancer', ARENA_W - 120, 360);
-  lancerR.spawnIn = 0;
-  for (let i = 0; i < 3; i++) {
-    const shard = spawnEnemy(G, 'shard', 880 + i * 46, 250 + i * 30);
-    shard.spawnIn = 0;
-    shard.burstTime = 0.2;
-    shard.burstVx = -180;
-    shard.burstVy = 90 + i * 40;
-  }
-  spawnPowerup(G, 'missiles', 640, 300);
-  spawnPowerup(G, 'shield', 430, 640);
-
-  runSteps(G, 150, (g) => autopilotControl(g));
-
-  // Top the arena back up so the frozen frame is packed, then set off
-  // staggered explosions so several blooms overlap in the capture.
-  let guard = 0;
-  while (enemyCount(G) < 36 && guard++ < 8) {
-    stageFormation(G, G.rng.pick(['ring', 'spiral', 'wall', 'pincers']), 8);
-  }
-  G.chain = 368;
-  G.chainTimer = 4;
-  G.multiplier = 47;
-  G.score = Math.max(G.score, 284750);
-
-  const alive = G.enemies.filter((e) => !e.dead && e.spawnIn <= 0);
-  const boomAt = [alive[2], alive[9], alive[17], alive[25]].filter(Boolean);
-  boomAt.forEach((victim, i) => {
-    runSteps(G, 5, (g) => autopilotControl(g));
-    if (!victim.dead) killEnemy(G, victim, true);
-    if (i === 1) G.player.dashCooldown = 0;
-  });
-  // Final moments: dash through the swarm for a trail, keep firing.
-  runSteps(G, 6, (g) => {
-    const c = autopilotControl(g);
-    c.dash = true;
-    return c;
-  });
-  runSteps(G, 4, (g) => autopilotControl(g));
-  // Two extra blooms at different ages so the frozen frame crackles.
-  const late = G.enemies.filter((e) => !e.dead && e.spawnIn <= 0);
-  if (late.length > 6) {
-    G.particles.explode(late[3].x, late[3].y, late[3].color, 1.5);
-    runSteps(G, 7, (g) => autopilotControl(g));
-    const late2 = G.enemies.filter((e) => !e.dead && e.spawnIn <= 0);
-    if (late2.length > 10) G.particles.explode(late2[8].x, late2[8].y, '#ffffff', 1.1);
-    runSteps(G, 3, (g) => autopilotControl(g));
-  }
-  // Lock the headline numbers for the capture and show a solid ship.
-  G.chainTimer = 4;
-  G.chain = 368;
-  G.multiplier = 47;
-  G.score = Math.max(G.score, 284750);
-  G.event = { kind: 'rush', timer: 8.4, spawnTimer: 0 };
-  // Final staging: a lancer caught mid-telegraph (sight-line painted
-  // on the ship), a fresh shatterer cracking open, and an ARC
-  // CONDUCTOR bolt still in the air.
-  let lancer = G.enemies.find((e) => e.type === 'lancer' && !e.dead);
-  if (!lancer) {
-    lancer = spawnEnemy(G, 'lancer', 150, 420);
-    lancer.spawnIn = 0;
-  }
-  lancer.state = 'aim';
-  lancer.stateTime = 0.52;
-  lancer.aimAngle = angleTo(lancer.x, lancer.y, G.player.x, G.player.y);
-  lancer.aimX = lancer.x + Math.cos(lancer.aimAngle) * 720;
-  lancer.aimY = lancer.y + Math.sin(lancer.aimAngle) * 720;
-  lancer.angle = lancer.aimAngle;
-  let shattererLate = G.enemies.find((e) => e.type === 'shatterer' && !e.dead);
-  if (!shattererLate) {
-    shattererLate = spawnEnemy(G, 'shatterer', 330, 200);
-    shattererLate.spawnIn = 0;
-  }
-  shattererLate.hp = Math.round(shattererLate.maxHp * 0.35);
-  // Kill clustered hostiles until the lightning visibly arcs.
-  let boltGuard = 0;
-  while (G.particles.bolts.length === 0 && boltGuard++ < 7) {
-    const cluster = G.enemies.filter((e) => !e.dead && e.spawnIn <= 0 && e.type !== 'lancer' && e.type !== 'shatterer');
-    if (cluster.length === 0) break;
-    killEnemy(G, cluster[Math.floor(cluster.length / 2)], true);
-    runSteps(G, 1, (g) => autopilotControl(g));
-    // Re-pin the lancer telegraph (the step above may have fired it).
-    lancer.state = 'aim';
-    lancer.stateTime = 0.52;
-    lancer.aimAngle = angleTo(lancer.x, lancer.y, G.player.x, G.player.y);
-    lancer.aimX = lancer.x + Math.cos(lancer.aimAngle) * 720;
-    lancer.aimY = lancer.y + Math.sin(lancer.aimAngle) * 720;
-    lancer.angle = lancer.aimAngle;
-  }
-  G.chainTimer = 4;
-  G.chain = 368;
-  G.multiplier = 47;
-  // Re-centre the ship for the portrait and keep the spread pellets
-  // (with SPLIT CANNON's extra lanes) in the air. Powerups are
-  // cleared so a stray pickup cannot swap the staged weapon, and a
-  // final clustered kill refreshes the lightning bolt for the freeze.
-  G.weapon = 'spread';
-  G.powerups.length = 0;
-  G.player.x = 600;
-  G.player.y = 540;
+  G.player.x = 640;
+  G.player.y = 430;
   G.player.vx = 0;
   G.player.vy = 0;
-  runSteps(G, 5, (g) => autopilotControl(g));
-  G.weapon = 'spread';
-  let boltGuard2 = 0;
-  while (G.particles.bolts.length === 0 && boltGuard2++ < 7) {
-    const cluster = G.enemies.filter((e) => !e.dead && e.spawnIn <= 0 && e.type !== 'lancer' && e.type !== 'shatterer');
-    if (cluster.length === 0) break;
-    killEnemy(G, cluster[Math.floor(cluster.length / 2)], true);
-    runSteps(G, 1, (g) => autopilotControl(g));
-  }
-  runSteps(G, 2, (g) => autopilotControl(g));
-  G.weapon = 'spread';
-  lancer.state = 'aim';
-  lancer.stateTime = 0.52;
-  lancer.aimAngle = angleTo(lancer.x, lancer.y, G.player.x, G.player.y);
-  lancer.aimX = lancer.x + Math.cos(lancer.aimAngle) * 720;
-  lancer.aimY = lancer.y + Math.sin(lancer.aimAngle) * 720;
-  lancer.angle = lancer.aimAngle;
-  G.chainTimer = 4;
-  G.chain = 368;
-  G.multiplier = 47;
+  // A mid-run build on the HUD tiles: wider spread, piercing,
+  // faster trigger, chain lightning.
+  G.upgrades.stacks.extraShot = 1;
+  G.upgrades.stacks.pierce = 1;
+  G.upgrades.stacks.rapidFire = 1;
+  G.upgrades.stacks.lightning = 1;
+  G.upgrades.picks = 4;
+  lockChain(G, 368); // ×47 — graze and kill popups price off this
+  G.maxMultiplier = 52;
+
+  // --- composed hostiles, spaced so every silhouette reads ---------
+  const shatterer = placeEnemy(G, 'shatterer', 320, 205);
+  shatterer.hp = Math.round(shatterer.maxHp * 0.35); // cracked open
+  const shardA = placeEnemy(G, 'shard', 408, 268);
+  shardA.burstTime = 0.25; shardA.burstVx = 150; shardA.burstVy = 120;
+  const shardB = placeEnemy(G, 'shard', 252, 302);
+  shardB.burstTime = 0.25; shardB.burstVx = 190; shardB.burstVy = 60;
+  const lancer = placeEnemy(G, 'lancer', 150, 430);
+  pinLancerAim(G, lancer, 0.3);
+  const carrier = placeEnemy(G, 'carrier', 1005, 225); // pellet target
+  const shooter = placeEnemy(G, 'shooter', 905, 470);
+  shooter.fireTimer = 0.02; // burst of orbs during filming
+  const dasher = placeEnemy(G, 'dasher', 815, 585);
+  dasher.state = 'telegraph';
+  dasher.stateTime = 0.18;
+  dasher.dashAngle = angleTo(dasher.x, dasher.y, G.player.x, G.player.y);
+  dasher.angle = dasher.dashAngle;
+  placeEnemy(G, 'chaser', 520, 215);
+  const victim = placeEnemy(G, 'chaser', 865, 385); // the one explosion
+  placeEnemy(G, 'chaser', 1150, 330);
+  placeEnemy(G, 'weaver', 455, 560);
+  placeEnemy(G, 'weaver', 1085, 545);
+  placeEnemy(G, 'weaver', 440, 345);
+  placeEnemy(G, 'splitter', 240, 615);
+  placeEnemy(G, 'orbiter', 705, 655);
+  placeEnemy(G, 'mini', 560, 300);
+  placeEnemy(G, 'mini', 725, 205);
+  placeEnemy(G, 'mini', 300, 700);
+  placeEnemy(G, 'chaser', 1140, 620);
+  placeEnemy(G, 'mine', 1010, 650);
+  spawnSnake(G, 365, 108, 5);
+  for (const e of G.enemies) e.spawnIn = 0;
+
+  // --- composed loot: two loose trails and a short vacuum stream ---
+  for (const [x, y] of [[250, 250], [288, 276], [332, 288], [382, 322]]) placeGeom(G, x, y);
+  for (const [x, y] of [[500, 522], [532, 502], [556, 482]]) placeGeom(G, x, y);
+  for (const [x, y] of [[640, 288], [656, 314]]) placeGeom(G, x, y);
+  for (const [x, y] of [[802, 562], [848, 578], [1052, 432], [1082, 462]]) placeGeom(G, x, y);
+  spawnPowerup(G, 'missiles', 430, 612);
+
+  // Two stray orbs already in flight, far from the ship.
+  placeOrb(G, 420, 362, 150, 60);
+  placeOrb(G, 982, 562, -140, -42);
+
+  // --- filming: fixed aim on the carrier, spread pellets streaming --
+  const aimAngle = angleTo(G.player.x, G.player.y, carrier.x, carrier.y);
+  const control = () => ({ moveX: 0, moveY: 0, aimAngle, firing: true, dash: false, bomb: false });
+  runSteps(G, 9, control);
+  stageGrazePass(G); // orb shaves the nose; popup lands ~15 steps on
+  runSteps(G, 11, control);
+  if (!victim.dead) killEnemy(G, victim, true); // the single explosion
+  runSteps(G, 5, control);
+
+  // --- portrait lock -------------------------------------------------
+  G.player.x = 640;
+  G.player.y = 430;
+  G.player.vx = 55;
+  G.player.vy = -38;
+  G.player.angle = aimAngle;
   G.player.invuln = 0;
   G.player.alive = true;
+  G.player.shield = true;
+  pinLancerAim(G, lancer, 0.52);
+  if (shatterer && !shatterer.dead) shatterer.hp = Math.round(shatterer.maxHp * 0.35);
+  // Exactly two labels survive: the graze payoff and the kill score.
+  pruneFloaters(G, (f) => f.text.startsWith('GRAZE') || f.text.startsWith('+'));
+  if (G.particles.floaters.length > 2) {
+    const graze = G.particles.floaters.find((f) => f.text.startsWith('GRAZE'));
+    const kill = G.particles.floaters.filter((f) => f.text.startsWith('+')).pop();
+    G.particles.floaters = [graze, kill].filter(Boolean);
+  }
+  G.score = 312480;
+  lockChain(G, 368);
+  G.maxMultiplier = 52;
+  G.weapon = 'spread';
+  G.bannerTimer = 0;
   freeze(G);
 }
 
-function stageUpgrade(G) {
+// The draft frame: three cards over a lived-in battlefield, the
+// centre card lifted on hover, stacks already running on two of
+// the three options so the build story is visible at a glance.
+export function stageUpgradeShot(G) {
   G.startRun();
-  G.wave = 4;
-  G.director.active = false;
-  G.score = 96420;
+  G.wave = 6;
+  clearStagingField(G);
   G.best = 391200;
-  G.chain = 96;
-  G.chainTimer = 4;
-  G.multiplier = 13;
-  G.maxMultiplier = 21;
+  G.kills = 236;
+  G.geomsCollected = 684;
+  G.grazes = 57;
+  G.survivalTime = 172;
   G.weapon = 'twin';
   G.bombs = 3;
   G.player.lives = 3;
-  G.kills = 148;
-  G.geomsCollected = 402;
-  G.survivalTime = 96;
   G.player.invuln = 999;
   G.player.shield = true;
-  // Two drafts already banked, so the BUILD summary has content.
+  // Four drafts banked; two of tonight's options stack further.
+  G.upgrades.stacks.lightning = 2;
+  G.upgrades.stacks.extraShot = 1;
   G.upgrades.stacks.magnet = 1;
-  G.upgrades.stacks.dashMod = 1;
-  G.upgrades.picks = 2;
+  G.upgrades.picks = 4;
+  lockChain(G, 140); // ×18
+  G.maxMultiplier = 24;
 
-  // A lived-in battlefield behind the cards.
-  stageFormation(G, 'ring', 10);
-  stageFormation(G, 'spiral', 9);
-  stageFormation(G, 'wall', 7);
-  spawnEnemy(G, 'shatterer', 1050, 190).spawnIn = 0;
-  spawnEnemy(G, 'lancer', 160, 620).spawnIn = 0;
-  runSteps(G, 110, (g) => autopilotControl(g));
-  const victim = G.enemies.find((e) => !e.dead && e.spawnIn <= 0);
-  if (victim) killEnemy(G, victim, true);
-  runSteps(G, 6, (g) => autopilotControl(g));
+  placeEnemy(G, 'chaser', 300, 220);
+  placeEnemy(G, 'chaser', 980, 300);
+  placeEnemy(G, 'chaser', 640, 640);
+  placeEnemy(G, 'weaver', 460, 300);
+  placeEnemy(G, 'weaver', 860, 560);
+  placeEnemy(G, 'shooter', 1080, 470);
+  placeEnemy(G, 'splitter', 220, 470);
+  const shatterer = placeEnemy(G, 'shatterer', 1020, 195);
+  shatterer.hp = Math.round(shatterer.maxHp * 0.55);
+  placeEnemy(G, 'lancer', 175, 610);
+  placeEnemy(G, 'orbiter', 820, 210);
+  placeEnemy(G, 'mini', 520, 580);
+  placeEnemy(G, 'mini', 760, 620);
+  for (const [x, y] of [[350, 330], [390, 355], [905, 385], [940, 410], [600, 250], [690, 700], [250, 660], [1120, 620]]) placeGeom(G, x, y);
 
-  // Open the draft with a photogenic spread of options and let the
-  // entrance animation settle; the default mouse position hovers the
-  // middle card, lifting it for the capture.
-  G.draft = { options: ['extraShot', 'lightning', 'shieldRegen'], hover: 1, age: 0, picked: -1, pickTimer: 0 };
+  runSteps(G, 55, (g) => autopilotControl(g));
+
+  // Top the backdrop back up in the strips the cards leave visible
+  // (top, bottom and both edges), so the frozen arena still feels
+  // inhabited around the draft.
+  const edgeVictim = placeEnemy(G, 'chaser', 92, 330);
+  placeEnemy(G, 'weaver', 1192, 305);
+  const edgeShatterer = placeEnemy(G, 'shatterer', 1046, 148);
+  edgeShatterer.hp = Math.round(edgeShatterer.maxHp * 0.5);
+  placeEnemy(G, 'splitter', 238, 692);
+  placeEnemy(G, 'mini', 905, 698);
+  placeEnemy(G, 'orbiter', 428, 138);
+  for (const [x, y] of [[120, 470], [1160, 520], [560, 705], [760, 120]]) placeGeom(G, x, y);
+
+  // Open the draft and let the entrance settle; centre card hovered.
+  // One edge explosion blooms behind the dimmed arena at the end.
+  G.draft = { options: ['lightning', 'extraShot', 'shieldRegen'], hover: 1, age: 0, picked: -1, pickTimer: 0 };
   G.state = 'draft';
-  runSteps(G, 40, () => ({ moveX: 0, moveY: 0, aimAngle: -Math.PI / 2, firing: false, dash: false, bomb: false }));
+  runSteps(G, 34, () => ({ moveX: 0, moveY: 0, aimAngle: -Math.PI / 2, firing: false, dash: false, bomb: false }));
+  if (!edgeVictim.dead) killEnemy(G, edgeVictim, true);
+  runSteps(G, 6, () => ({ moveX: 0, moveY: 0, aimAngle: -Math.PI / 2, firing: false, dash: false, bomb: false }));
   G.draft.age = 1.2;
   G.draft.hover = 1;
+  pruneFloaters(G, () => false);
+  G.score = 148320;
+  lockChain(G, 140);
   G.bannerTimer = 0;
   freeze(G);
 }
 
-function stageBoss(G) {
+// The boss frame: the Core at 62% hull in phase 2, geometry crisp
+// (flash held to a sheen), a thinned spiral curtain plus a fresh
+// radial ring, the player's laser chewing the hull's flank, and
+// one escort exploding clear of the centre.
+export function stageBossShot(G) {
   G.startRun();
   G.wave = 10;
-  G.score = 486120;
+  clearStagingField(G);
   G.best = 512340;
-  G.chain = 232;             // → multiplier ×30
-  G.chainTimer = 4;
-  G.multiplier = 30;
-  G.maxMultiplier = 44;
+  G.kills = 689;
+  G.geomsCollected = 1980;
+  G.grazes = 141;
+  G.survivalTime = 352;
   G.weapon = 'laser';
   G.bombs = 3;
   G.player.lives = 3;
-  G.kills = 689;
-  G.geomsCollected = 1980;
-  G.survivalTime = 352;
-  G.bannerTimer = 0;
-  G.player.invuln = 999;   // survive the bullet curtain while filming
+  G.player.invuln = 999;
   G.player.shield = true;
-  // A boss-ready build on the HUD: overcharged piercing laser.
   G.upgrades.stacks.damage = 1;
   G.upgrades.stacks.pierce = 1;
   G.upgrades.stacks.extraShot = 1;
   G.upgrades.stacks.shieldRegen = 1;
   G.upgrades.stacks.lightning = 1;
   G.upgrades.picks = 5;
-  G.director.active = false;
+  lockChain(G, 232); // ×30
+  G.maxMultiplier = 44;
+
   G.beginBossFight();
-  G.bossInvuln = true;       // hold HP at the staged value while filming
-  G.bossPinned = true;       // centre the bullet curtain for the capture
+  G.bannerTimer = 0;
+  G.bossInvuln = true;  // hold HP at the staged value while filming
+  G.bossPinned = true;  // centre the bullet curtain for the capture
   G.boss.spawnIn = 0;
-  G.boss.hp = Math.round(G.boss.maxHp * 0.58); // phase 2, bar ~58%
+  G.boss.hp = Math.round(G.boss.maxHp * 0.62);
   G.boss.phase = 2;
   G.boss.x = ARENA_W / 2;
-  G.boss.y = 258;
-  G.player.x = ARENA_W / 2;
-  G.player.y = 610;
-  // Escorts around the arena, including the new archetypes.
-  stageFormation(G, 'corners', 8);
-  spawnEnemy(G, 'shooter', 180, 420).spawnIn = 0;
-  spawnEnemy(G, 'shooter', ARENA_W - 180, 420).spawnIn = 0;
-  const bossLancer = spawnEnemy(G, 'lancer', ARENA_W - 150, 560);
-  bossLancer.spawnIn = 0;
-  const bossShatterer = spawnEnemy(G, 'shatterer', 170, 180);
-  bossShatterer.spawnIn = 0;
-  bossShatterer.hp = Math.round(bossShatterer.maxHp * 0.6);
+  G.boss.y = 252;
+  G.boss.flash = 0;
+  G.player.x = 500;
+  G.player.y = 620;
 
-  // Let the spiral curtain build until the screen is full of orbs. The
-  // pilot keeps its laser trained on the Core throughout.
+  // Sparse escorts so the Core owns the frame.
+  placeEnemy(G, 'shooter', 215, 430);
+  placeEnemy(G, 'shooter', 1065, 430);
+  placeEnemy(G, 'lancer', 1130, 600);
+  const shatterer = placeEnemy(G, 'shatterer', 185, 185);
+  shatterer.hp = Math.round(shatterer.maxHp * 0.6);
+  placeEnemy(G, 'chaser', 300, 650);
+  placeEnemy(G, 'chaser', 985, 165);
+
+  // The pilot keeps the laser on the hull's flank (never dead
+  // centre, so the core eye stays visible beside the beam).
   const bossControl = (g) => {
-    const c = autopilotControl(g, { holdDistance: 320 });
-    if (g.boss) c.aimAngle = angleTo(g.player.x, g.player.y, g.boss.x, g.boss.y);
+    const c = autopilotControl(g, { holdDistance: 330 });
+    if (g.boss) c.aimAngle = angleTo(g.player.x, g.player.y, g.boss.x + 36, g.boss.y + 18);
     c.firing = true;
     return c;
   };
-  runSteps(G, 300, bossControl);
-  let guard = 0;
-  while (G.ebullets.length < 110 && guard++ < 20) {
-    runSteps(G, 12, bossControl);
+  runSteps(G, 200, bossControl);
+
+  // The autopilot fight scatters the escorts; restore the composed
+  // flanks (and guarantee a victim for the portrait explosion).
+  const living = (type) => G.enemies.filter((e) => !e.dead && e.type === type);
+  if (!living('shooter').some((e) => e.x < 420)) placeEnemy(G, 'shooter', 215, 430);
+  if (!living('shooter').some((e) => e.x > 860)) placeEnemy(G, 'shooter', 1065, 430);
+  if (living('lancer').length === 0) placeEnemy(G, 'lancer', 1130, 600);
+  const victim = living('chaser').sort((a, b) => dist(a.x, a.y, 300, 650) - dist(b.x, b.y, 300, 650))[0]
+    || placeEnemy(G, 'chaser', 300, 650);
+  victim.x = 300;
+  victim.y = 650;
+  victim.vx = 0;
+  victim.vy = 0;
+
+  // Thin the spiral curtain to a readable pattern, clear any orb
+  // that would overlap the portrait position, then add a fresh
+  // radial ring around the Core and an aimed fan toward the ship.
+  G.ebullets = G.ebullets.filter((b, i) => i % 3 === 0);
+  G.ebullets = G.ebullets.filter((b) => dist(b.x, b.y, 500, 620) > 64);
+  const boss = G.boss;
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * TAU + 0.2;
+    placeOrb(G, boss.x + Math.cos(a) * 150, boss.y + Math.sin(a) * 150,
+      Math.cos(a) * 150, Math.sin(a) * 150, '#ff2e88', 6.5);
   }
-  // One minion explosion plus a shockwave for the frozen frame, and
-  // a lancer caught mid-telegraph on the flank.
-  const victim = G.enemies.find((e) => !e.dead && e.spawnIn <= 0 && e.type !== 'lancer');
-  if (victim) killEnemy(G, victim, true);
-  runSteps(G, 5, bossControl);
-  const flankLancer = G.enemies.find((e) => e.type === 'lancer' && !e.dead);
-  if (flankLancer) {
-    flankLancer.state = 'aim';
-    flankLancer.stateTime = 0.45;
-    flankLancer.aimAngle = angleTo(flankLancer.x, flankLancer.y, G.player.x, G.player.y);
-    flankLancer.aimX = flankLancer.x + Math.cos(flankLancer.aimAngle) * 720;
-    flankLancer.aimY = flankLancer.y + Math.sin(flankLancer.aimAngle) * 720;
-    flankLancer.angle = flankLancer.aimAngle;
+  const fanBase = angleTo(boss.x, boss.y, 500, 620);
+  for (let i = -2; i <= 2; i++) {
+    const a = fanBase + i * 0.16;
+    placeOrb(G, boss.x + Math.cos(a) * 210, boss.y + Math.sin(a) * 210,
+      Math.cos(a) * 215, Math.sin(a) * 215, '#ff4fd8', 6.5);
   }
-  G.boss.hp = Math.round(G.boss.maxHp * 0.58);
-  // Portrait framing: ship centred low, Core un-flashed so its
-  // phase colours read, laser still trained on the hull.
-  G.player.x = ARENA_W / 2;
+  // A short geom trail along the bottom, clear of the ship.
+  for (const [x, y] of [[360, 706], [410, 716], [690, 716], [740, 706], [330, 690], [800, 690]]) placeGeom(G, x, y);
+
+  // Portrait: ship low-left of centre, laser on the flank. The
+  // ship sits far enough left that the beam clears the score and
+  // the boss name on its way to the top wall.
+  G.player.x = 500;
   G.player.y = 620;
   G.player.vx = 0;
   G.player.vy = 0;
+  runSteps(G, 3, bossControl);
+  if (victim && !victim.dead) killEnemy(G, victim, true);
   runSteps(G, 4, bossControl);
-  G.boss.flash = 0;
-  G.boss.hp = Math.round(G.boss.maxHp * 0.58);
-  const flank2 = G.enemies.find((e) => e.type === 'lancer' && !e.dead);
-  if (flank2) {
-    flank2.state = 'aim';
-    flank2.stateTime = 0.45;
-    flank2.aimAngle = angleTo(flank2.x, flank2.y, G.player.x, G.player.y);
-    flank2.aimX = flank2.x + Math.cos(flank2.aimAngle) * 720;
-    flank2.aimY = flank2.y + Math.sin(flank2.aimAngle) * 720;
-    flank2.angle = flank2.aimAngle;
-  }
-  G.chainTimer = 4;
-  G.chain = 232;
-  G.multiplier = 30;
+
+  G.player.x = 500;
+  G.player.y = 620;
+  G.player.vx = 0;
+  G.player.vy = 0;
+  G.player.angle = angleTo(G.player.x, G.player.y, boss.x + 36, boss.y + 18);
   G.player.invuln = 0;
   G.player.alive = true;
+  G.player.shield = true;
+  boss.hp = Math.round(boss.maxHp * 0.62);
+  boss.phase = 2;
+  boss.flash = 0.12; // flash already redang — geometry stays crisp
+  boss.spin = 1.1;
+  const flankLancer = G.enemies.find((e) => e.type === 'lancer' && !e.dead);
+  if (flankLancer) pinLancerAim(G, flankLancer, 0.45);
+  // One label only: the escort kill.
+  const killLabel = G.particles.floaters.filter((f) => f.text.startsWith('+')).pop();
+  G.particles.floaters = killLabel ? [killLabel] : [];
+  G.score = 498750;
+  lockChain(G, 232);
+  G.bannerTimer = 0;
   freeze(G);
 }
 
-function stageGameOver(G) {
+// The game-over frame: a finished deep run recapped in full — new
+// best score, six stat rows and a five-upgrade final build — over
+// a dimmed battlefield that is still smouldering at the edges.
+export function stageGameOverShot(G) {
   G.startRun();
-  G.wave = 12;
-  G.score = 512340;
-  G.best = 512340;
+  G.wave = 14;
+  clearStagingField(G);
+  G.score = 847260;
+  G.best = 847260;
   G.newBest = true;
-  G.kills = 847;
+  G.kills = 1284;
   G.maxMultiplier = 96;
-  G.geomsCollected = 2134;
-  G.survivalTime = 431;
+  G.geomsCollected = 2847;
+  G.grazes = 213;
+  G.survivalTime = 462; // 7:42
   G.multiplier = 1;
   G.chain = 0;
+  G.chainTimer = 0;
+  // The run's final build: five drafted upgrades, two of them stacked.
   G.upgrades.stacks.extraShot = 2;
-  G.upgrades.stacks.lightning = 2;
+  G.upgrades.stacks.pierce = 1;
   G.upgrades.stacks.magnet = 1;
-  G.upgrades.picks = 5;
-  G.director.active = false;
-  // Smouldering battlefield behind the results panel.
-  stageFormation(G, 'ring', 12);
-  stageFormation(G, 'spiral', 10);
-  stageFormation(G, 'wall', 8);
-  spawnEnemy(G, 'carrier', 1050, 180).spawnIn = 0;
-  spawnEnemy(G, 'carrier', 200, 620).spawnIn = 0;
-  spawnSnake(G, 220, 160, 7);
+  G.upgrades.stacks.shieldRegen = 1;
+  G.upgrades.stacks.lightning = 2;
+  G.upgrades.picks = 7;
+
+  // Smouldering battlefield kept to the edges so the recap panel
+  // owns the centre column.
+  placeEnemy(G, 'carrier', 1050, 190);
+  const shatterer = placeEnemy(G, 'shatterer', 225, 225);
+  shatterer.hp = Math.round(shatterer.maxHp * 0.5);
+  placeEnemy(G, 'lancer', 1180, 600);
+  placeEnemy(G, 'chaser', 160, 420);
+  placeEnemy(G, 'chaser', 1150, 360);
+  placeEnemy(G, 'chaser', 170, 690);
+  placeEnemy(G, 'weaver', 180, 300);
+  placeEnemy(G, 'weaver', 1100, 700);
+  placeEnemy(G, 'shooter', 205, 625);
+  placeEnemy(G, 'splitter', 1010, 710);
+  placeEnemy(G, 'orbiter', 1130, 470);
+  placeEnemy(G, 'mini', 110, 540);
+  placeEnemy(G, 'mini', 980, 300);
+  for (const [x, y] of [[270, 310], [305, 340], [990, 270], [1025, 300], [200, 640], [240, 665], [1090, 640], [1055, 615], [350, 150], [930, 140]]) placeGeom(G, x, y);
+
   G.player.alive = false;
   G.player.lives = 0;
-  runSteps(G, 40, () => ({ moveX: 0, moveY: 0, aimAngle: -Math.PI / 2, firing: false, dash: false, bomb: false }));
-  const alive = G.enemies.filter((e) => !e.dead);
-  for (const v of alive.slice(0, 3)) {
-    G.particles.explode(v.x, v.y, v.color, 1.3);
-    spawnGeoms(G, v.x, v.y, 5);
-  }
-  runSteps(G, 10, () => ({ moveX: 0, moveY: 0, aimAngle: -Math.PI / 2, firing: false, dash: false, bomb: false }));
+  G.player.shield = false;
   G.state = 'gameover';
-  G.time = 10; // keeps PRESS R visible
+  const idle = () => ({ moveX: 0, moveY: 0, aimAngle: -Math.PI / 2, firing: false, dash: false, bomb: false });
+  runSteps(G, 20, idle);
+  // Two fading blooms at the edges, different ages.
+  const left = G.enemies.find((e) => !e.dead && e.x < 400);
+  if (left) {
+    G.particles.explode(left.x, left.y, left.color, 1.35);
+    G.particles.shockwave(left.x, left.y, left.color, 90, 0.4, 3);
+    spawnGeoms(G, left.x, left.y, 3);
+  }
+  runSteps(G, 6, idle);
+  const right = G.enemies.find((e) => !e.dead && e.x > 900);
+  if (right) {
+    G.particles.explode(right.x, right.y, right.color, 1.15);
+    spawnGeoms(G, right.x, right.y, 3);
+  }
+  runSteps(G, 4, idle);
+  // The dead run's hostiles drift toward the wreck; push any that
+  // wandered into the recap text band back out to the edges so the
+  // FINAL BUILD line and the retry prompt stay perfectly clean.
+  for (const e of G.enemies) {
+    if (e.dead) continue;
+    if (e.x > 190 && e.x < 1090 && e.y > 545 && e.y < 685) {
+      e.x = e.x < ARENA_W / 2 ? 130 : 1150;
+      e.y = Math.min(720, e.y + 60);
+    }
+  }
+  pruneFloaters(G, () => false);
+  G.score = 847260;
+  G.best = 847260;
+  G.newBest = true;
+  G.time = 10; // PRESS R TO RETRY caught on its lit blink phase
   freeze(G);
 }
 
@@ -497,11 +614,11 @@ export function parseShotParams() {
 
 export function stageShot(G, kind) {
   switch (kind) {
-    case 'title': stageTitle(G); break;
-    case 'wave': stageWave(G); break;
-    case 'upgrade': stageUpgrade(G); break;
-    case 'boss': stageBoss(G); break;
-    case 'gameover': stageGameOver(G); break;
-    default: stageTitle(G); break;
+    case 'title': stageTitleShot(G); break;
+    case 'wave': stageWaveCoverShot(G); break;
+    case 'upgrade': stageUpgradeShot(G); break;
+    case 'boss': stageBossShot(G); break;
+    case 'gameover': stageGameOverShot(G); break;
+    default: stageTitleShot(G); break;
   }
 }

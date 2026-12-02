@@ -1,24 +1,16 @@
 // enemies.js — thirteen enemy archetypes: stats, behaviour and death.
 //
 // Each type has a distinct silhouette, colour and movement brain:
-//   chaser    — magenta diamond, beelines for the player
-//   weaver    — cyan chevron, sine-wave approach
-//   shooter   — orange pentagon, keeps its distance and fires bursts
-//   splitter  — green square, bursts into three minis when destroyed
-//   dasher    — yellow dart, telegraphs then lunges
-//   orbiter   — violet orb, circles the player while closing in
-//   carrier   — red hexagon mothership, periodically launches minis
-//   snake     — teal chain of segments following a hunting head
-//   mine      — purple gravity mine, drags the ship and detonates
-//   mini      — tiny fast triangle spawned by splitters/carriers
-//   shatterer — huge lime crystal; cracks as it takes damage, then
-//               bursts into five needle-fast shards (new in III)
-//   shard     — the shatterer's sliver: erratic, very fast, fragile
-//   lancer    — pale railgun dart; stalks at range, paints a red
-//               sight-line for 0.65s, then fires a near-instant bolt
-// Deaths feed the score/multiplier economy: geoms, occasional power-ups,
-// particle explosions, grid impulses and ARC CONDUCTOR lightning all
-// originate here.
+// chaser (beelines), weaver (sine approach), shooter (ranged bursts),
+// splitter (bursts into minis), dasher (telegraphs then lunges),
+// orbiter (circles inward), carrier (launches minis), snake
+// (follow-the-leader chain), mine (gravity drag, then detonates),
+// mini (fast spawn of splitters/carriers), shatterer (huge crystal
+// that cracks, then bursts into five needle shards), shard (the
+// shatterer's erratic sliver) and lancer (paints a red sight-line
+// for 0.65s, then fires a near-instant railgun bolt). Deaths feed
+// the score economy: geoms, power-ups, explosions, grid impulses
+// and ARC CONDUCTOR lightning all originate here.
 
 import { TAU, angleTo, angleDiff, clamp, clampToArena, dist, turnToward } from './vec.js';
 import {
@@ -301,8 +293,7 @@ function updateMine(G, e, dt) {
 }
 
 function updateShatterer(G, e, dt) {
-  // A slow, grinding advance. It pulses wider as it closes in, and
-  // sheds warning sparks once its hull is more than half cracked.
+  // A slow, grinding advance; sheds sparks once half cracked.
   e.spin += dt * (0.7 + (1 - e.hp / e.maxHp) * 1.6);
   steerToward(e, G.player.x, G.player.y, e.speed, dt, 1.6);
   if (e.hp < e.maxHp * 0.5 && G.rng.chance(dt * 6)) {
@@ -311,8 +302,7 @@ function updateShatterer(G, e, dt) {
 }
 
 function updateShard(G, e, dt) {
-  // Fresh shards fly on their launch vector, then bleed into a fast
-  // zigzag chase. The zigzag keeps them hard to lead but readable.
+  // Fresh shards ride their launch vector, then zigzag-chase.
   e.phase += dt * 7;
   if (e.burstTime > 0) {
     e.burstTime -= dt;
@@ -345,8 +335,8 @@ function updateLancer(G, e, dt) {
       G.audio.lancerCharge();
     }
   } else if (e.state === 'aim') {
-    // Telegraph: track the player with a sight-line for 0.65s. The
-    // track lags slightly so a hard dash still breaks the lock.
+    // Telegraph: track with a sight-line for 0.65s; the lagging
+    // track means a hard dash still breaks the lock.
     e.vx *= Math.exp(-6 * dt);
     e.vy *= Math.exp(-6 * dt);
     const lead = 0.32;
@@ -433,7 +423,7 @@ export function updateEnemies(G, dt) {
       // Bounce dashers off walls so their lunge ends cleanly.
       if (e.type === 'dasher' && e.state === 'dash') { e.state = 'chase'; e.stateTime = 0; }
     }
-    // Gentle separation so formations do not stack into one blob.
+    // Gentle separation so formations do not stack up.
     for (let j = i - 1; j >= 0; j--) {
       const o = G.enemies[j];
       if (o.dead || o.spawnIn > 0) continue;
@@ -476,8 +466,7 @@ export function killEnemy(G, e, awardScore = true) {
   G.grid.applyImpulse(e.x, e.y, 90 * scale + 40, 150 * scale + 60);
   G.audio.explosion(scale);
   G.kills++;
-  // Juice scales with the kill: big hulls punch the screen and freeze
-  // time for a beat so the final blow lands with weight.
+  // Juice scales with the kill: big hulls punch the screen.
   G.shake = Math.max(G.shake, 1.6 * scale + (scale >= 1.5 ? 3 : 0));
   if (scale >= 1.5) G.hitStop = Math.max(G.hitStop, 0.028 + scale * 0.016);
   if (awardScore) {
@@ -490,10 +479,9 @@ export function killEnemy(G, e, awardScore = true) {
   return 0;
 }
 
-// ARC CONDUCTOR upgrade: a kill may arc lightning into the nearest
-// other hostiles. Each stack raises the trigger chance, the damage
-// and the number of chain jumps. Bolts are drawn by the particle
-// system; damage routes through damageEnemy so splits still trigger.
+// ARC CONDUCTOR: a kill may arc lightning into nearby hostiles;
+// stacks raise chance, damage and jumps. Damage routes through
+// damageEnemy so splits still trigger.
 function maybeChainLightning(G, source) {
   if (stacksOf(G, 'lightning') <= 0) return;
   if (!G.rng.chance(lightningChance(G))) return;
@@ -545,8 +533,7 @@ export function onEnemyDeath(G, e) {
     }
   }
   if (e.type === 'shatterer') {
-    // The crystal bursts into five needle shards flung outward; each
-    // rides its launch vector briefly before the zigzag chase begins.
+    // The crystal bursts into five needle shards flung outward.
     G.particles.shockwave(e.x, e.y, '#a3e635', 130, 0.4, 4);
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * TAU + G.rng.range(-0.25, 0.25);

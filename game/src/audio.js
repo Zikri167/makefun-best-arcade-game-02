@@ -1,12 +1,10 @@
 // audio.js — fully procedural WebAudio sound: no audio files at all.
 //
-// Every effect is synthesised from oscillators and filtered noise:
-// laser shots are short square-wave chirps, explosions are noise bursts
-// through a falling low-pass filter, geom pickups climb a pentatonic
-// ladder as the multiplier chain grows, and a simple bass-pulse sequencer
-// drives the music, gaining extra arpeggio layers as waves escalate.
-// Audio only starts after the first user gesture (browser autoplay
-// policy); until then every call is a safe no-op and the game runs silent.
+// Every effect is synthesised from oscillators and filtered noise;
+// geom pickups climb a pentatonic ladder with the chain, and a
+// bass-pulse sequencer drives the music, gaining layers as waves
+// escalate. Audio starts after the first user gesture; until then
+// every call is a safe no-op.
 
 export class AudioEngine {
   constructor() {
@@ -198,8 +196,7 @@ export class AudioEngine {
 
   // --- pickups ------------------------------------------------------------
 
-  // Geom chime: pitch climbs a pentatonic ladder with the chain length,
-  // wrapping every two octaves so long chains keep singing.
+  // Geom chime: pitch climbs a pentatonic ladder with the chain.
   geom(chain) {
     if (!this.ready) return;
     const now = this.ctx.currentTime;
@@ -215,6 +212,16 @@ export class AudioEngine {
   powerup() {
     const notes = [523, 659, 784, 1046];
     notes.forEach((f, i) => this._tone({ type: 'triangle', from: f, dur: 0.12, vol: 0.11, delay: i * 0.05 }));
+  }
+
+  // Graze tick: a needle-thin blip for near misses, throttled
+  // hard so a boss spiral cannot turn it into a siren.
+  graze() {
+    if (!this.ready) return;
+    const now = this.ctx.currentTime;
+    if (now - (this.lastGrazeAt || 0) < 0.07) return;
+    this.lastGrazeAt = now;
+    this._tone({ type: 'sine', from: 2100, to: 1500, dur: 0.05, vol: 0.05 });
   }
 
   extraLife() {

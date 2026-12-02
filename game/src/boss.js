@@ -223,7 +223,10 @@ export function damageBoss(G, dmg, hitX, hitY) {
   const boss = G.boss;
   if (!boss || boss.dead || boss.spawnIn > 0 || boss.deathTimer >= 0) return;
   boss.hp -= dmg;
-  boss.flash = 1;
+  // Hit-flash scales with the blow: a solid bullet thumps the hull
+  // white for a beat, while the laser's per-tick trickle only keeps
+  // a faint shimmer — the Core's geometry must survive being shot.
+  boss.flash = Math.max(boss.flash, Math.min(1, 0.3 + dmg * 0.3));
   G.particles.burst(hitX, hitY, '#ff4fd8', 3, angleTo(boss.x, boss.y, hitX, hitY), 0.8, 170);
   if (boss.hp <= 0) {
     boss.hp = 0;
@@ -283,20 +286,24 @@ export function drawBoss(G, ctx) {
     const sy = boss.y + Math.sin(a) * r * 1.38;
     neonRing(ctx, sx, sy, 7, '#22d3ee', 1.8, true);
   }
-  // The core eye, pulsing with the phase.
-  const pulseR = r * 0.3 * (1 + 0.16 * Math.sin(G.time * (3 + boss.phase)));
-  const g = ctx.createRadialGradient(boss.x, boss.y, 0, boss.x, boss.y, pulseR * 2.4);
-  g.addColorStop(0, '#ffffff');
-  g.addColorStop(0.4, phaseColor);
+  // The core eye, pulsing with the phase. The white heart is kept
+  // small and the glow falls off fast, so the rotating shells stay
+  // legible around it even while the eye burns bright.
+  const pulseR = r * 0.26 * (1 + 0.16 * Math.sin(G.time * (3 + boss.phase)));
+  const g = ctx.createRadialGradient(boss.x, boss.y, 0, boss.x, boss.y, pulseR * 1.9);
+  g.addColorStop(0, 'rgba(255,255,255,0.9)');
+  g.addColorStop(0.3, phaseColor);
   g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g;
   ctx.beginPath();
-  ctx.arc(boss.x, boss.y, pulseR * 2.4, 0, TAU);
+  ctx.arc(boss.x, boss.y, pulseR * 1.9, 0, TAU);
   ctx.fill();
-  if (boss.flash > 0.4) {
-    ctx.globalAlpha = 0.4;
+  if (boss.flash > 0.35) {
+    // Damage flash: a translucent sheen that fades with the flash
+    // value instead of a flat white disc swallowing the hull.
+    ctx.globalAlpha = (boss.flash - 0.35) * 0.38;
     ctx.beginPath();
-    ctx.arc(boss.x, boss.y, r * 0.9, 0, TAU);
+    ctx.arc(boss.x, boss.y, r * 0.78, 0, TAU);
     ctx.fillStyle = '#ffffff';
     ctx.fill();
     ctx.globalAlpha = 1;

@@ -1,10 +1,9 @@
 // player.js — the player's ship: movement, dash, lives and respawn.
 //
-// The ship flies with acceleration + damping so it drifts slightly like a
-// proper arena shooter. Dash is a short velocity burst that grants brief
-// invulnerability and leaves afterimage ghosts; its cooldown is exposed
-// for the HUD. Taking a hit costs the shield first, then a life, downgrades
-// the weapon, and respawns the ship blinking at arena centre.
+// The ship flies with acceleration + damping. Dash is a short
+// invulnerable burst leaving afterimage ghosts; its cooldown feeds
+// the HUD. A hit costs the shield first, then a life and the
+// weapon, and respawns the ship blinking at arena centre.
 
 import { ARENA_W, ARENA_H, clamp, angleTo, clampToArena } from './vec.js';
 import { drawPlayerShip } from './render.js';
@@ -56,9 +55,8 @@ export function playerInvulnerable(p) {
   return p.invuln > 0 || p.dashTime > 0;
 }
 
-// Advance the ship one simulation step. `control` carries the resolved
-// move axis, aim angle and edge-triggered dash request from input (or
-// from the screenshot autopilot, which speaks the same interface).
+// Advance the ship one step. `control` carries move axis, aim
+// angle and dash request (input or screenshot autopilot).
 export function updatePlayer(G, dt, control) {
   const p = G.player;
   if (!p.alive) {

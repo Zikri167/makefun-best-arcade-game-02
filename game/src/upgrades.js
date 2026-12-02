@@ -1,13 +1,12 @@
 // upgrades.js — the between-wave draft: pick 1 of 3, build your ship.
 //
-// Every second cleared wave (and every shattered Core) pauses the arena
-// and offers three upgrade cards drawn from a twelve-entry pool. Picks
-// stack, so a run bends toward a build: a piercing bullet hose, a
-// geom-vacuum score engine, a dash-dancing survivor, or a lightning
-// conductor that fries whole packs. The draft is fully deterministic —
-// options come from the seeded game RNG — and every effect is applied
-// through small accessor helpers the other systems consult, so the
-// numbers the HUD shows are the numbers the simulation uses.
+// Every second cleared wave (and every shattered Core) pauses the
+// arena and offers three upgrade cards from a twelve-entry pool.
+// Picks stack, so a run bends toward a build: a piercing bullet
+// hose, a geom-vacuum score engine, a dash-dancing survivor, or a
+// lightning conductor. Options come from the seeded RNG, and every
+// effect is applied through accessor helpers the other systems
+// consult, so HUD numbers are the numbers the simulation uses.
 
 import { ARENA_W, ARENA_H, clamp } from './vec.js';
 
@@ -114,11 +113,9 @@ export function draftDueAfterWave(wave, wasBoss) {
   return wasBoss && wave % 5 === 0;
 }
 
-// Draw three distinct options from the pool entries that still have
-// stack room. Two early-game guarantees keep the wave-5 Core fair:
-// the first two drafts never offer the pure-insurance hull, and each
-// of them always includes at least one damage-dealing option, so no
-// run reaches the boss with a purely defensive build by accident.
+// Draw three distinct options with stack room. Early-game
+// guarantees keep the wave-5 Core fair: the first two drafts never
+// offer the insurance hull and always include a damage option.
 const DPS_IDS = ['damage', 'extraShot', 'rapidFire', 'pierce', 'lightning'];
 
 export function rollDraftOptions(G) {

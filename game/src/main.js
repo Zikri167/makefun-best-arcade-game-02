@@ -1,20 +1,22 @@
 // main.js — boot, game-state machine, fixed-step loop and collisions.
 //
-// NEON VORTEX III — VORTEX PROTOCOL is a twin-stick arena shooter with
-// a build-drafting core: survive escalating waves of neon hostiles,
-// vacuum up geoms to raise the score multiplier, and every second wave
-// draft one of three stacking upgrades (twelve in the pool) that bend
-// the run toward a build. Shatterers burst into needle shards, lancers
-// paint railgun sight-lines, mid-wave events rain geoms or knot the
-// arena into a gravity well, and the Vortex Core still waits every
-// fifth wave. This module owns the central game state object (G) that
-// every system reads and writes, resolves player input into control
-// intents, runs the simulation at a fixed 60 Hz, and draws the layered
-// frame: warping grid, pickups, enemies, boss, projectiles, ship,
+// NEON VORTEX III — VORTEX PROTOCOL is a twin-stick arena shooter
+// with a build-drafting core: survive escalating waves of neon
+// hostiles, vacuum up geoms to raise the score multiplier, and
+// every second wave draft one of three stacking upgrades (twelve
+// in the pool). Shatterers burst into needle shards, lancers paint
+// railgun sight-lines, mid-wave events rain geoms or knot the
+// arena into a gravity well, enemy fire that shaves past the ship
+// pays a graze bonus, and the Vortex Core waits every fifth wave.
+// This module owns the central game state object (G) that every
+// system reads and writes, resolves input into control intents,
+// runs the simulation at a fixed 60 Hz, and draws the layered
+// frame: grid, pickups, enemies, boss, projectiles, ship,
 // particles, HUD, draft cards and screen overlays.
 
 import { Rng, seedFromString } from './rng.js';
 import { ARENA_W, ARENA_H, clamp, dist, angleTo } from './vec.js';
+import { updateGrazeDetection, grazeHitDistance } from './graze.js';
 import { Input } from './input.js';
 import { AudioEngine } from './audio.js';
 import { WarpGrid } from './grid.js';
@@ -79,6 +81,7 @@ const G = {
   maxMultiplier: 1,
   kills: 0,
   geomsCollected: 0,
+  grazes: 0,
   survivalTime: 0,
   weapon: 'twin',
   bombs: 2,
@@ -147,6 +150,7 @@ G.startRun = function startRun() {
   G.maxMultiplier = 1;
   G.kills = 0;
   G.geomsCollected = 0;
+  G.grazes = 0;
   G.survivalTime = 0;
   G.weapon = 'twin';
   G.bombs = 2;
@@ -203,8 +207,7 @@ G.startEvent = function startEvent(kind) {
     G.bannerColor = '#5dff7a';
     G.bannerTimer = 2.0;
   } else {
-    // Place the well away from the ship so it reads as a hazard to
-    // orbit, not an instant trap.
+    // Place the well away from the ship: a hazard to orbit.
     let wx = G.rng.range(240, ARENA_W - 240);
     let wy = G.rng.range(180, ARENA_H - 180);
     if (dist(wx, wy, G.player.x, G.player.y) < 260) {
@@ -265,8 +268,11 @@ function updateEvent(dt) {
 
 G.damageBoss = function damageBoss(dmg, x, y) {
   if (G.bossInvuln) {
+    // Held-HP staging (screenshot filming): sparks only, and a mere
+    // kiss of hit-flash so the hull geometry stays readable under a
+    // sustained laser instead of blooming into a white blob.
     G.particles.burst(x, y, '#ff4fd8', 2, angleTo(G.boss.x, G.boss.y, x, y), 0.8, 150);
-    if (G.boss) G.boss.flash = 1;
+    if (G.boss) G.boss.flash = Math.max(G.boss.flash, 0.3);
     return;
   }
   bossDamage(G, dmg, x, y);
@@ -296,8 +302,7 @@ function detonateBomb() {
   G.particles.shockwave(p.x, p.y, '#ff6b6b', 620, 0.55, 5);
   G.grid.applyImpulse(p.x, p.y, 620, 700);
   G.ebullets.length = 0;
-  // Kill everything, including splitter/shatterer children spawned
-  // mid-blast (their spawn-in grace does not save them from a bomb).
+  // Kill everything, including children spawned mid-blast.
   let guard = 0;
   while (guard++ < 6) {
     const alive = G.enemies.filter((e) => !e.dead);
@@ -326,10 +331,11 @@ function resolveCollisions() {
     }
   }
 
-  // Enemy orbs vs the ship.
+  // Enemy orbs vs the ship. The hit circle comes from graze.js so
+  // the graze annulus always starts exactly where a hit would land.
   for (let i = G.ebullets.length - 1; i >= 0; i--) {
     const b = G.ebullets[i];
-    if (dist(b.x, b.y, p.x, p.y) < b.radius + p.radius * 0.8) {
+    if (dist(b.x, b.y, p.x, p.y) < grazeHitDistance(b, p)) {
       G.ebullets.splice(i, 1);
       const result = hitPlayer(G);
       if (result === 'gameover') { endRun(); return; }
@@ -352,11 +358,9 @@ function resolveCollisions() {
 
 // --- simulation -------------------------------------------------------------------
 
-// Title-screen demo battle: enemies hunt a phantom point at arena centre
-// and periodically burst, keeping the backdrop alive behind the title.
+// Title-screen demo battle: enemies hunt an orbiting phantom
+// point and periodically burst behind the title.
 function simulateTitle(dt) {
-  // The phantom prey orbits the arena centre so the demo swarm swirls
-  // across the whole screen instead of clumping in the middle.
   G.player.x = ARENA_W / 2 + Math.cos(G.time * 0.45) * 260;
   G.player.y = ARENA_H / 2 + Math.sin(G.time * 0.62) * 170;
   G.player.alive = true;
@@ -397,6 +401,9 @@ function simulatePlaying(dt, control) {
   if (G.boss) updateBoss(G, dt);
   G.director.update(G, dt);
   resolveCollisions();
+  // Near-miss payouts run after hits are resolved: a projectile
+  // that struck the ship is already gone and cannot also graze.
+  updateGrazeDetection(G);
   updateGeoms(G, dt);
   updatePowerups(G, dt);
   G.particles.update(dt);
@@ -449,6 +456,7 @@ G.simulate = function simulate(dt, control) {
       updateWeapons(G, dt, control.firing);
       updateEnemies(G, dt);
       resolveCollisions();
+      updateGrazeDetection(G);
       updateGeoms(G, dt);
       updatePowerups(G, dt);
       G.particles.update(dt);
@@ -491,7 +499,7 @@ function resolveControl() {
   let moveX = move.x;
   let moveY = move.y;
 
-  // Touch steering: glide toward the touch point, auto-aim at threats.
+  // Touch: glide toward the touch point, auto-aim at threats.
   if (input.touch) {
     const d = dist(p.x, p.y, input.touch.x, input.touch.y);
     if (d > 24) {
@@ -605,8 +613,7 @@ function frame(timestamp) {
 
   handleMetaKeys();
 
-  // Hit-stop: freeze the simulation briefly on big impacts while the
-  // last frame stays on screen — pure impact feel.
+  // Hit-stop: freeze the simulation briefly on big impacts.
   if (G.hitStop > 0) {
     G.hitStop -= frameDt;
     render();

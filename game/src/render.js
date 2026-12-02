@@ -1,10 +1,8 @@
 // render.js — neon shape painters for every entity in the arena.
 //
-// All art is vector-drawn at runtime: each enemy type owns a distinct
-// silhouette and colour so a crowded screen stays readable at a glance.
-// Shapes are stroked twice (a wide soft pass under a bright core pass)
-// with additive compositing, which produces the glowing-wireframe look
-// without expensive per-shape shadow blur on every entity.
+// All art is vector-drawn at runtime: each enemy type owns a
+// distinct silhouette and colour so a crowded screen stays
+// readable, stroked additively for the glowing-wireframe look.
 
 import { TAU } from './vec.js';
 
@@ -67,10 +65,8 @@ export function starPoints(spikes, innerScale = 0.55) {
 export function drawPlayerShip(ctx, p, time) {
   const a = p.angle;
 
-  // --- readability halo -------------------------------------------------
-  // In a dense swarm the ship must be findable in a fraction of a
-  // second: a soft cyan bloom under the hull, a pulsing locator ring,
-  // and a short aim chevron showing exactly where the guns point.
+  // --- readability halo: cyan bloom, pulsing locator ring and an
+  // aim chevron, so the ship is findable in a fraction of a second.
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   const halo = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, 46);
@@ -107,8 +103,7 @@ export function drawPlayerShip(ctx, p, time) {
   ctx.save();
   ctx.translate(p.x, p.y);
   ctx.rotate(a);
-  // Thruster flame: a flickering triangle behind the hull, length grows
-  // with speed and explodes during a dash.
+  // Thruster flame: flickering triangle, longer at speed and in dash.
   const speedF = Math.min(1, Math.hypot(p.vx, p.vy) / 320);
   const flicker = 0.75 + 0.25 * Math.sin(time * 46) * Math.sin(time * 31);
   const flameLen = (10 + 22 * speedF) * flicker * (p.dashTime > 0 ? 2.1 : 1);
@@ -209,8 +204,7 @@ export function drawSplitter(ctx, e) {
 }
 
 export function drawDasher(ctx, e) {
-  // Yellow dart. During the telegraph phase it flashes white-hot and
-  // shows a faint aim line so the player can dodge.
+  // Yellow dart; while telegraphing it flashes and shows an aim line.
   const telegraphing = e.state === 'telegraph';
   const flash = telegraphing && Math.floor(e.stateTime * 18) % 2 === 0;
   if (telegraphing) {
@@ -244,8 +238,8 @@ export function drawOrbiter(ctx, e) {
 }
 
 export function drawCarrier(ctx, e) {
-  // Heavy red hexagon mothership with a glowing hangar core; the core
-  // pulses brighter just before it releases a minion.
+  // Heavy red hexagon mothership; its hangar core pulses brighter
+  // just before it releases a minion.
   neonPoly(ctx, e.x, e.y, e.radius, e.spin, regularPoints(6), e.color, 0.15, 2.6);
   neonPoly(ctx, e.x, e.y, e.radius * 0.62, -e.spin * 0.7, regularPoints(6), e.color, 0.1, 1.6);
   const pulseF = 0.5 + 0.5 * Math.sin(e.spawnTimer * 9);
@@ -268,8 +262,7 @@ export function drawSnakeSegment(ctx, e, isHead) {
 }
 
 export function drawMine(ctx, e, time) {
-  // Spiky gravity mine with a swirling accretion ring; the ring spins
-  // faster as the mine arms.
+  // Spiky gravity mine; its accretion ring spins faster as it arms.
   const spinSpeed = 1 + e.arm * 4;
   neonPoly(ctx, e.x, e.y, e.radius, e.spin * spinSpeed, starPoints(8, 0.62), e.color, 0.18, 2.2);
   ctx.save();
@@ -286,9 +279,8 @@ export function drawMini(ctx, e) {
 }
 
 export function drawShatterer(ctx, e) {
-  // A hulking lime crystal: a big outer hexagon cradling five shard
-  // triangles that visibly strain outward as its hull cracks. The
-  // crack lines deepen with damage so the imminent split is readable.
+  // A hulking lime crystal cradling five shard triangles that
+  // strain outward as crack lines deepen with damage.
   const crack = 1 - e.hp / e.maxHp;
   neonPoly(ctx, e.x, e.y, e.radius, e.spin * 0.5, regularPoints(6), e.color, 0.13, 3);
   for (let i = 0; i < 5; i++) {
@@ -329,9 +321,8 @@ export function drawShard(ctx, e) {
 }
 
 export function drawLancer(ctx, e) {
-  // The lancer is a long pale dart with a rail barrel. While it aims,
-  // a thin red sight-line snaps onto the player and brightens; the
-  // muzzle charges white-hot in the final frames before the bolt.
+  // A long pale dart with a rail barrel; while aiming, its red
+  // sight-line brightens and the muzzle charges white-hot.
   if (e.state === 'aim') {
     const t = Math.min(1, e.stateTime / 0.65);
     ctx.save();
@@ -403,7 +394,7 @@ export function drawEnemyBullet(ctx, b, time) {
     ctx.restore();
     return;
   }
-  // Enemy orbs pulse so they read as hazards against the particle noise.
+  // Enemy orbs pulse so they read as hazards.
   const r = b.radius * (1 + 0.18 * Math.sin(time * 14 + b.seed));
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
