@@ -11,56 +11,58 @@
 import { ARENA_W, ARENA_H, clamp } from './vec.js';
 
 // Pool entries: id, display name, two-line card description, card colour,
-// a one-letter glyph drawn inside the card medallion, and a stack cap.
+// a one-letter glyph drawn inside the card medallion, a short code
+// printed under the HUD build tile so the build reads at a glance
+// mid-fight, and a stack cap.
 // `instant` entries (bomb, hull) apply their payoff the moment they are
 // picked; the rest are read continuously through the accessors below.
 export const UPGRADE_POOL = [
   {
-    id: 'extraShot', name: 'SPLIT CANNON', glyph: '+', color: '#37e6ff', maxStacks: 3,
+    id: 'extraShot', name: 'SPLIT CANNON', glyph: '+', short: 'SPLT', color: '#37e6ff', maxStacks: 3,
     desc: ['+1 projectile on every', 'volley, all weapons.'],
   },
   {
-    id: 'pierce', name: 'PIERCING ROUNDS', glyph: '»', color: '#5dffc8', maxStacks: 3,
+    id: 'pierce', name: 'PIERCING ROUNDS', glyph: '»', short: 'PRCE', color: '#5dffc8', maxStacks: 3,
     desc: ['Bullets punch through', '+1 extra enemy.'],
   },
   {
-    id: 'damage', name: 'OVERCHARGE', glyph: '▲', color: '#ff9f1c', maxStacks: 2,
+    id: 'damage', name: 'OVERCHARGE', glyph: '▲', short: 'DMG', color: '#ff9f1c', maxStacks: 2,
     desc: ['+1 bullet damage.', 'Bosses melt faster.'],
   },
   {
-    id: 'rapidFire', name: 'TRIGGER SERVO', glyph: '≡', color: '#ffe14d', maxStacks: 4,
+    id: 'rapidFire', name: 'TRIGGER SERVO', glyph: '≡', short: 'RATE', color: '#ffe14d', maxStacks: 4,
     desc: ['+18% fire rate.', 'Stacks multiplicatively.'],
   },
   {
-    id: 'magnet', name: 'GEOM MAGNET', glyph: '◎', color: '#5dff7a', maxStacks: 3,
+    id: 'magnet', name: 'GEOM MAGNET', glyph: '◎', short: 'MGNT', color: '#5dff7a', maxStacks: 3,
     desc: ['Geom vacuum radius', '+70% and stronger pull.'],
   },
   {
-    id: 'chainAmp', name: 'CHAIN AMPLIFIER', glyph: '×', color: '#a3e635', maxStacks: 3,
+    id: 'chainAmp', name: 'CHAIN AMPLIFIER', glyph: '×', short: 'CHN', color: '#a3e635', maxStacks: 3,
     desc: ['Geoms feed the chain', 'harder; timer +1.2s.'],
   },
   {
-    id: 'dashMod', name: 'PHASE THRUSTERS', glyph: '≫', color: '#7df3ff', maxStacks: 3,
+    id: 'dashMod', name: 'PHASE THRUSTERS', glyph: '≫', short: 'DASH', color: '#7df3ff', maxStacks: 3,
     desc: ['Dash recharges 25%', 'faster, flies farther.'],
   },
   {
-    id: 'shieldRegen', name: 'AEGIS REGENERATOR', glyph: '⬡', color: '#57ffb0', maxStacks: 3,
+    id: 'shieldRegen', name: 'AEGIS REGENERATOR', glyph: '⬡', short: 'AEGS', color: '#57ffb0', maxStacks: 3,
     desc: ['Shield rebuilds itself', 'every 18s (faster stacked).'],
   },
   {
-    id: 'lightning', name: 'ARC CONDUCTOR', glyph: 'ϟ', color: '#c4b5fd', maxStacks: 3,
+    id: 'lightning', name: 'ARC CONDUCTOR', glyph: 'ϟ', short: 'ARC', color: '#c4b5fd', maxStacks: 3,
     desc: ['Kills arc lightning to', 'nearby hostiles.'],
   },
   {
-    id: 'thrusters', name: 'ION DRIVES', glyph: '➤', color: '#ffb347', maxStacks: 3,
+    id: 'thrusters', name: 'ION DRIVES', glyph: '➤', short: 'ION', color: '#ffb347', maxStacks: 3,
     desc: ['+12% ship speed and', 'sharper acceleration.'],
   },
   {
-    id: 'bombPlus', name: 'ORDNANCE BAY', glyph: '✸', color: '#ff6b6b', maxStacks: 3, instant: true,
+    id: 'bombPlus', name: 'ORDNANCE BAY', glyph: '✸', short: 'BOMB', color: '#ff6b6b', maxStacks: 3, instant: true,
     desc: ['+1 bomb now, bomb', 'capacity +1 (max 8).'],
   },
   {
-    id: 'hull', name: 'SPARE HULL', glyph: '♥', color: '#ff7ab0', maxStacks: 2, instant: true,
+    id: 'hull', name: 'SPARE HULL', glyph: '♥', short: 'HULL', color: '#ff7ab0', maxStacks: 2, instant: true,
     desc: ['+1 life immediately.', 'Insurance for deep runs.'],
   },
 ];

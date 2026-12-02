@@ -215,10 +215,13 @@ export function stageTitleShot(G) {
 }
 
 // The cover frame: a clean mid-wave fight a stranger can read at a
-// glance — big score, lives and shield top-left, wave and hostiles
-// top-right, the ship centred in its ring with a graze popup fresh
-// beside it, one explosion blooming, and every marquee enemy on
-// stage without a single overlapping score label.
+// glance — big score, labelled lives/shield/build top-left, wave
+// and hostiles top-right, the ship centred in its ring with a
+// graze popup fresh beside it, one explosion blooming, every
+// marquee enemy on stage, two attack telegraphs held open (the
+// shooter's charge ring, the orbiter's pulse ticks) and a fresh
+// ambush ring materialising at the south-east — dense, but every
+// silhouette still owns its outline.
 export function stageWaveCoverShot(G) {
   G.startRun();
   G.wave = 9;
@@ -270,15 +273,27 @@ export function stageWaveCoverShot(G) {
   placeEnemy(G, 'weaver', 455, 560);
   placeEnemy(G, 'weaver', 1085, 545);
   placeEnemy(G, 'weaver', 440, 345);
-  placeEnemy(G, 'splitter', 240, 615);
-  placeEnemy(G, 'orbiter', 705, 655);
+  const splitter = placeEnemy(G, 'splitter', 240, 615);
+  splitter.hp = 2; // cracked: the enrage seam glows in the still
+  const orbiter = placeEnemy(G, 'orbiter', 705, 655);
   placeEnemy(G, 'mini', 560, 300);
   placeEnemy(G, 'mini', 725, 205);
   placeEnemy(G, 'mini', 300, 700);
   placeEnemy(G, 'chaser', 1140, 620);
-  placeEnemy(G, 'mine', 1010, 650);
+  const mine = placeEnemy(G, 'mine', 1010, 650);
+  mine.arm = 0.8;
   spawnSnake(G, 365, 108, 5);
-  for (const e of G.enemies) e.spawnIn = 0;
+  // Ambush arc: a fresh ring of fast hunters closing from the
+  // south-east, materialising as the frame freezes — the mid-wave
+  // pressure event, caught mid-arrival with its telegraph rings.
+  const ambushKinds = ['mini', 'chaser', 'dasher', 'mini', 'chaser'];
+  const ambushAt = [[930, 700], [1030, 660], [1105, 585], [850, 725], [1160, 500]];
+  const ambushers = ambushAt.map(([x, y], i) => {
+    const e = placeEnemy(G, ambushKinds[i], x, y);
+    e.spawnIn = 0.28; // rings still contracting at the freeze
+    return e;
+  });
+  for (const e of G.enemies) if (!ambushers.includes(e)) e.spawnIn = 0;
 
   // --- composed loot: two loose trails and a short vacuum stream ---
   for (const [x, y] of [[250, 250], [288, 276], [332, 288], [382, 322]]) placeGeom(G, x, y);
@@ -311,6 +326,11 @@ export function stageWaveCoverShot(G) {
   G.player.shield = true;
   pinLancerAim(G, lancer, 0.52);
   if (shatterer && !shatterer.dead) shatterer.hp = Math.round(shatterer.maxHp * 0.35);
+  // Hold two telegraphs open for the still: the shooter's charge
+  // ring mid-contraction and the orbiter's pulse ticks lit.
+  if (shooter && !shooter.dead) shooter.chargeT = 0.16;
+  if (orbiter && !orbiter.dead) orbiter.chargeT = 0.15;
+  for (const e of ambushers) if (!e.dead) e.spawnIn = 0.28;
   // Exactly two labels survive: the graze payoff and the kill score.
   pruneFloaters(G, (f) => f.text.startsWith('GRAZE') || f.text.startsWith('+'));
   if (G.particles.floaters.length > 2) {

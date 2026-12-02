@@ -1,18 +1,33 @@
 // particles.js — explosions, sparks, shockwaves and floating score text.
 //
-// Juice lives here: a dying enemy bursts into shape shards, sparks
-// and an expanding shockwave ring while a "+N" label drifts up
-// tinted by the multiplier. Everything draws additively so effects
-// bloom into white-hot cores; a hard cap keeps the frame rate safe.
+// Juice lives here: a dying enemy bursts into shape shards, sparks,
+// drifting embers and an expanding shockwave ring while a "+N"
+// label drifts up tinted by the multiplier. Effects bloom
+// additively, but they draw in two layers: decoration (trails,
+// rings, sparks, shards, cores, embers) goes UNDER the enemies
+// and their fire, so a dense wave's silhouettes and hazard orbs
+// always sit on top of the fireworks; only lightning arcs and
+// score text draw over the action. Per-kind caps keep any single
+// effect from flooding the frame, and explosion density thins
+// automatically when the field is already saturated.
 
 import { TAU, clamp } from './vec.js';
 
 const MAX_PARTICLES = 2600;
+// Per-kind ceilings inside the shared pool: sparks may dominate a
+// quiet frame, but at full density shards and embers keep their
+// share instead of being crowded out by muzzle sparks.
+const KIND_CAPS = { spark: 1500, shard: 520, core: 64, ember: 420 };
+const MAX_SHOCKWAVES = 48;
+const MAX_TRAILS = 160;
+const MAX_BOLTS = 20;
+const MAX_FLOATERS = 36;
 
 export class ParticleSystem {
   constructor(rng) {
     this.rng = rng;
-    this.particles = [];   // sparks & shards
+    this.particles = [];   // sparks, shards, cores & embers
+    this.kindCounts = { spark: 0, shard: 0, core: 0, ember: 0 };
     this.shockwaves = [];  // expanding rings
     this.floaters = [];    // floating score / announcement text
     this.trails = [];      // fading motion-trail ghosts
@@ -36,22 +51,44 @@ export class ParticleSystem {
     }
     points.push({ x: x2, y: y2 });
     this.bolts.push({ points, color, life: 0.16, maxLife: 0.16 });
-    if (this.bolts.length > 24) this.bolts.shift();
+    if (this.bolts.length > MAX_BOLTS) this.bolts.shift();
   }
 
   _push(p) {
-    if (this.particles.length >= MAX_PARTICLES) {
-      // Recycle the oldest particle instead of growing without bound.
-      this.particles[this.rng.int(0, this.particles.length - 1)] = p;
+    const cap = KIND_CAPS[p.kind] || MAX_PARTICLES;
+    if (this.kindCounts[p.kind] >= cap || this.particles.length >= MAX_PARTICLES) {
+      // Recycle the oldest particle of the same kind so the new
+      // effect replaces its own kin, never a rarer kind.
+      for (let i = 0; i < this.particles.length; i++) {
+        if (this.particles[i].kind === p.kind) {
+          this.particles[i] = p;
+          return;
+        }
+      }
+      const slot = this.rng.int(0, this.particles.length - 1);
+      this.kindCounts[this.particles[slot].kind]--;
+      this.kindCounts[p.kind]++;
+      this.particles[slot] = p;
       return;
     }
+    this.kindCounts[p.kind]++;
     this.particles.push(p);
   }
 
-  // A full enemy-death explosion: sparks plus coloured shards.
+  // Saturation factor 0..1: how full the decorative field is.
+  // Explosions thin their spark counts as it rises, trading
+  // confetti for legibility exactly when the arena is busiest.
+  saturation() {
+    return clamp(this.particles.length / 1800, 0, 1);
+  }
+
+  // A full enemy-death explosion: sparks, coloured shards, slow
+  // embers that linger after the flash, and a white core. Counts
+  // thin as the field saturates so mass kills stay readable.
   explode(x, y, color, scale = 1) {
     const rng = this.rng;
-    const sparks = Math.round(26 * scale);
+    const thin = 1 - this.saturation() * 0.45;
+    const sparks = Math.round(26 * scale * thin);
     for (let i = 0; i < sparks; i++) {
       const a = rng.angle();
       const speed = rng.range(40, 340) * (0.7 + scale * 0.35);
@@ -67,7 +104,7 @@ export class ParticleSystem {
         drag: rng.range(1.6, 3.2),
       });
     }
-    const shards = Math.round(10 * scale);
+    const shards = Math.round(10 * scale * thin);
     for (let i = 0; i < shards; i++) {
       const a = rng.angle();
       const speed = rng.range(90, 300) * (0.7 + scale * 0.3);
@@ -83,6 +120,26 @@ export class ParticleSystem {
         spin: rng.range(-9, 9),
         color,
         drag: 1.8,
+      });
+    }
+    // Embers: slow glowing motes that drift and cool over a
+    // second-plus — the smoulder after the bang, kept small and
+    // dim so they season the frame without hiding hulls.
+    const embers = Math.round(7 * scale * thin);
+    for (let i = 0; i < embers; i++) {
+      const a = rng.angle();
+      const speed = rng.range(14, 70);
+      this._push({
+        kind: 'ember',
+        x: x + rng.range(-8, 8) * scale,
+        y: y + rng.range(-8, 8) * scale,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed - 12,
+        life: rng.range(0.7, 1.5),
+        maxLife: 1.5,
+        size: rng.range(1.6, 3.2),
+        color,
+        drag: 0.9,
       });
     }
     // A brief white core flash sells the detonation instant.
@@ -135,12 +192,13 @@ export class ParticleSystem {
       x, y, color, maxRadius,
       life: duration, maxLife: duration, width,
     });
+    if (this.shockwaves.length > MAX_SHOCKWAVES) this.shockwaves.shift();
   }
 
   // Floating score text. Colour shifts with the multiplier tier so big
   // chains visibly burn hotter.
   floater(x, y, text, color = '#ffffff', size = 15) {
-    if (this.floaters.length > 42) this.floaters.shift();
+    if (this.floaters.length > MAX_FLOATERS) this.floaters.shift();
     this.floaters.push({
       x: x + this.rng.range(-8, 8),
       y,
@@ -156,7 +214,7 @@ export class ParticleSystem {
   // A fading ghost of a moving entity (player dash, fast enemies).
   trailGhost(x, y, angle, radius, color) {
     this.trails.push({ x, y, angle, radius, color, life: 0.28, maxLife: 0.28 });
-    if (this.trails.length > 220) this.trails.shift();
+    if (this.trails.length > MAX_TRAILS) this.trails.shift();
   }
 
   update(dt) {
@@ -164,7 +222,7 @@ export class ParticleSystem {
     for (let i = ps.length - 1; i >= 0; i--) {
       const p = ps[i];
       p.life -= dt;
-      if (p.life <= 0) { ps.splice(i, 1); continue; }
+      if (p.life <= 0) { this.kindCounts[p.kind]--; ps.splice(i, 1); continue; }
       const dragF = Math.exp(-p.drag * dt);
       p.vx *= dragF;
       p.vy *= dragF;
@@ -195,7 +253,10 @@ export class ParticleSystem {
     }
   }
 
-  draw(ctx) {
+  // Under-layer: decoration that must never cover a hull or a
+  // hazard orb — trails, shockwave rings, sparks, shards, cores
+  // and embers. main.js draws this before enemies and weapons.
+  drawUnder(ctx) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
 
@@ -249,6 +310,13 @@ export class ParticleSystem {
         ctx.moveTo(p.x - dx, p.y - dy);
         ctx.lineTo(p.x + dx, p.y + dy);
         ctx.stroke();
+      } else if (p.kind === 'ember') {
+        // Cooling motes: small soft dots, dimmer than sparks.
+        ctx.globalAlpha = fade * 0.65;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (0.5 + fade * 0.5), 0, TAU);
+        ctx.fill();
       } else {
         ctx.globalAlpha = fade;
         ctx.strokeStyle = p.color;
@@ -259,6 +327,14 @@ export class ParticleSystem {
         ctx.stroke();
       }
     }
+    ctx.restore();
+  }
+
+  // Over-layer: only what must read above the action — lightning
+  // arcs (information: who got hit) and floating score text.
+  drawOver(ctx) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     // Lightning arcs: bright core over a soft violet halo.
     for (const b of this.bolts) {
       const fade = clamp(b.life / b.maxLife, 0, 1);
@@ -288,5 +364,12 @@ export class ParticleSystem {
       ctx.fillText(f.text, f.x, f.y);
     }
     ctx.restore();
+  }
+
+  // Both layers back to back (kept for any caller that wants the
+  // old single-pass behaviour; main.js uses the split directly).
+  draw(ctx) {
+    this.drawUnder(ctx);
+    this.drawOver(ctx);
   }
 }

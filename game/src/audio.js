@@ -215,13 +215,24 @@ export class AudioEngine {
   }
 
   // Graze tick: a needle-thin blip for near misses, throttled
-  // hard so a boss spiral cannot turn it into a siren.
-  graze() {
+  // hard so a boss spiral cannot turn it into a siren. The pitch
+  // sags with the diminishing-returns factor (1 cold → 0.15 hot),
+  // so farming a curtain literally sounds flatter than a fresh
+  // brave line — the economy is audible.
+  graze(factor = 1) {
     if (!this.ready) return;
     const now = this.ctx.currentTime;
     if (now - (this.lastGrazeAt || 0) < 0.07) return;
     this.lastGrazeAt = now;
-    this._tone({ type: 'sine', from: 2100, to: 1500, dur: 0.05, vol: 0.05 });
+    const f = Math.max(0.15, Math.min(1, factor));
+    this._tone({ type: 'sine', from: 1200 + 900 * f, to: 900 + 600 * f, dur: 0.05, vol: 0.05 });
+  }
+
+  // Ambush sting: a short rising snarl when a mid-wave ring closes
+  // around the ship — distinct from the boss alarm's three blasts.
+  ambush() {
+    this._tone({ type: 'sawtooth', from: 300, to: 660, dur: 0.16, vol: 0.09 });
+    this._tone({ type: 'square', from: 660, to: 990, dur: 0.12, vol: 0.06, delay: 0.08 });
   }
 
   extraLife() {

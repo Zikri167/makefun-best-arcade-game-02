@@ -269,10 +269,23 @@ function updateBossDeath(G, boss, dt) {
 export function drawBoss(G, ctx) {
   const boss = G.boss;
   if (!boss || boss.dead) return;
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
   const r = boss.radius;
   const phaseColor = boss.phase === 1 ? '#ff2e88' : boss.phase === 2 ? '#ff4fd8' : '#ff3860';
+  // Silhouette backing in normal blending, same contract as the
+  // regular enemies: a dark hull disc with a phase-coloured rim
+  // so the Core's geometry survives its own bullet curtains and
+  // the explosion bloom beneath it.
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(boss.x, boss.y, r * 1.02, 0, TAU);
+  ctx.fillStyle = 'rgba(10,3,18,0.6)';
+  ctx.fill();
+  ctx.strokeStyle = phaseColor;
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+  ctx.restore();
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
 
   // Outer rotating star ring.
   neonPoly(ctx, boss.x, boss.y, r * 1.22, boss.spin * 0.7, starPoints(12, 0.8), phaseColor, 0.06, 2);

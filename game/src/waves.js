@@ -6,6 +6,13 @@
 // Each wave unlocks nastier types and packs more bodies into the arena,
 // peaking around 30–60 concurrent enemies in the mid-game. Every fifth
 // wave is a boss wave, announced by a flashing WARNING banner.
+//
+// Pressure never sleeps: a floor on live hostiles pulls fresh
+// formations in the moment the arena thins out, two ambush rings
+// per wave close around the ship mid-fight, and once the budget is
+// spent the surviving stragglers hunt faster instead of wandering —
+// so high waves keep their teeth from first spawn to last kill
+// without a quiet gap longer than a breath.
 
 import { TAU, ARENA_W, ARENA_H, clamp } from './vec.js';
 import { spawnEnemy, spawnSnake, enemyCount } from './enemies.js';
@@ -44,14 +51,29 @@ function pickType(G) {
 export function waveBudget(wave) {
   if (wave === 1) return 9;
   if (wave === 2) return 15;
-  return Math.round(9 + wave * 4.2 + Math.pow(wave, 1.35));
+  return Math.round(10 + wave * 4.6 + Math.pow(wave, 1.38));
 }
 
 // Concurrent-enemy ceiling so the arena stays playable, not a slideshow.
 export function concurrencyCap(wave) {
   if (wave === 1) return 6;
   if (wave === 2) return 9;
-  return Math.min(58, 14 + wave * 4);
+  return Math.min(64, 16 + wave * 4);
+}
+
+// Pressure floor: while budget remains, the director refuses to let
+// live hostiles sag below this count — a thinning arena pulls the
+// next formation in immediately instead of waiting out the cadence
+// timer, which is what used to open quiet gaps between waves of
+// spawns at high wave numbers.
+export function pressureFloor(wave) {
+  if (wave <= 2) return 3;
+  return Math.min(18, 5 + Math.floor(wave * 0.9));
+}
+
+// Ambush ring size: fast bodies closing from every side at once.
+export function ambushSize(wave) {
+  return Math.min(12, 5 + Math.floor(wave * 0.6));
 }
 
 // Mid-wave events, scheduled once per qualifying wave:
@@ -155,7 +177,10 @@ export class WaveDirector {
   constructor() {
     this.queue = [];
     this.budgetLeft = 0;
+    this.budgetTotal = 0;
     this.formationTimer = 0;
+    this.pressureTimer = 0;  // cadence for the pressure-floor check
+    this.ambushesLeft = 0;   // mid-wave ambush rings still owed
     this.active = false;
     this.eventTimer = -1;   // counts down to the mid-wave event
     this.eventKind = null;
@@ -163,8 +188,14 @@ export class WaveDirector {
 
   startWave(G, wave) {
     this.queue = [];
-    this.budgetLeft = isBossWave(wave) ? 0 : waveBudget(wave);
+    this.budgetTotal = isBossWave(wave) ? 0 : waveBudget(wave);
+    this.budgetLeft = this.budgetTotal;
     this.formationTimer = wave <= 2 ? 1.2 : 0.4;
+    this.pressureTimer = 0.5;
+    // Two ambush rings per real wave from wave 3, fired as the
+    // budget crosses its third and two-thirds marks — the fight
+    // re-tightens exactly when a strong pilot starts thinning it.
+    this.ambushesLeft = wave >= 3 && !isBossWave(wave) ? 2 : 0;
     this.active = true;
     this.eventKind = isBossWave(wave) ? null : eventForWave(wave);
     this.eventTimer = this.eventKind ? 11 : -1;
@@ -229,6 +260,33 @@ export class WaveDirector {
     return this.queue.length + this.budgetLeft + enemyCount(G);
   }
 
+  // One ambush: a ring of fast hunters materialises around the
+  // ship with a warning sting and a floater, close enough to demand
+  // an immediate answer but outside instant-contact range. The
+  // bodies are extra pressure — they do not spend wave budget —
+  // and their spawn-in rings telegraph every arrival point.
+  fireAmbush(G) {
+    const p = G.player;
+    const count = ambushSize(G.wave);
+    const radius = G.rng.range(295, 355);
+    const offset = G.rng.angle();
+    const kinds = G.wave >= 5
+      ? ['chaser', 'mini', 'dasher', 'chaser', 'mini', 'weaver']
+      : ['chaser', 'mini', 'chaser', 'weaver'];
+    for (let i = 0; i < count; i++) {
+      const a = offset + (i / count) * TAU + G.rng.range(-0.08, 0.08);
+      const x = clamp(p.x + Math.cos(a) * radius, 34, ARENA_W - 34);
+      const y = clamp(p.y + Math.sin(a) * radius, 34, ARENA_H - 34);
+      const e = spawnEnemy(G, kinds[i % kinds.length], x, y);
+      e.spawnIn = 0.6; // a beat longer than usual: the ring reads first
+      G.particles.shockwave(x, y, '#ff3860', 44, 0.4, 2);
+    }
+    G.particles.floater(p.x, p.y - 52, '⚠ AMBUSH ⚠', '#ff3860', 24);
+    G.particles.shockwave(p.x, p.y, '#ff3860', radius, 0.55, 3);
+    G.audio.ambush();
+    G.shake = Math.max(G.shake, 3);
+  }
+
   update(G, dt) {
     if (!this.active) return;
     // Release queued spawns whose delay has elapsed.
@@ -241,22 +299,53 @@ export class WaveDirector {
         this.queue.splice(i, 1);
       }
     }
+    // Ambush triggers: budget spent past the 1/3 and 2/3 marks,
+    // while the arena still has room to read the ring.
+    if (this.ambushesLeft > 0 && this.budgetTotal > 0 && G.player.alive) {
+      const spentFrac = 1 - this.budgetLeft / this.budgetTotal;
+      const marks = this.ambushesLeft === 2 ? 0.34 : 0.68;
+      if (spentFrac >= marks && enemyCount(G) < concurrencyCap(G.wave) - 4) {
+        this.ambushesLeft--;
+        this.fireAmbush(G);
+      }
+    }
+    // Pressure floor: twice a second, if the live count has sagged
+    // under the floor and budget remains, pull the next formation
+    // in now — no waiting out the cadence while the arena empties.
+    this.pressureTimer -= dt;
+    if (this.pressureTimer <= 0) {
+      this.pressureTimer = 0.5;
+      if (this.budgetLeft > 0 && enemyCount(G) + this.queue.length < pressureFloor(G.wave)) {
+        this.formationTimer = Math.min(this.formationTimer, 0);
+      }
+    }
     // Spend budget on fresh formations while the arena has room.
     this.formationTimer -= dt;
     if (this.budgetLeft > 0 && this.formationTimer <= 0) {
       const alive = enemyCount(G) + this.queue.length;
       if (alive < concurrencyCap(G.wave)) {
-        const size = G.wave <= 2
-          ? Math.min(this.budgetLeft, G.rng.int(3, 5))
-          : Math.min(this.budgetLeft, G.rng.int(6, 11) + Math.floor(G.wave * 0.7));
+        // Formation size respects the room left under the cap
+        // (plus a small allowance so shapes stay whole): queued
+        // bodies all materialise, so an uncapped formation would
+        // overshoot the ceiling by its full size.
+        const room = concurrencyCap(G.wave) - alive;
+        const wanted = G.wave <= 2
+          ? G.rng.int(3, 5)
+          : G.rng.int(7, 12) + Math.floor(G.wave * 0.8);
+        const size = Math.min(this.budgetLeft, wanted, Math.max(4, room + 4));
         const formation = G.rng.pick(FORMATIONS);
         formation(G, this.queue, size);
         this.budgetLeft -= size;
-        this.formationTimer = G.wave <= 2 ? G.rng.range(3.2, 4.6) : G.rng.range(2.4, 3.8);
+        this.formationTimer = G.wave <= 2 ? G.rng.range(3.2, 4.6) : G.rng.range(1.9, 3.0);
       } else {
-        this.formationTimer = 0.8;
+        this.formationTimer = 0.6;
       }
     }
+    // Tail hunt: budget spent, queue empty, a handful of stragglers
+    // left — they converge on the ship faster so the wave ends in a
+    // fight, not a scavenger hunt across an empty arena.
+    G.tailHunt = this.budgetLeft <= 0 && this.queue.length === 0
+      && enemyCount(G) > 0 && enemyCount(G) <= 6;
     // Fire the scheduled mid-wave event once the fight is underway.
     if (this.eventTimer > 0) {
       this.eventTimer -= dt;

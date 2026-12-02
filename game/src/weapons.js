@@ -258,6 +258,14 @@ export function updateWeapons(G, dt, firing) {
       G.ebullets.splice(i, 1);
     }
   }
+  // Hazard ceiling: boss spirals plus shooter fans plus orbiter
+  // pulses can stack past the point where individual orbs stop
+  // reading as dodgeable objects. The oldest orbs (farthest from
+  // their firing moment, usually near a wall) retire first.
+  const MAX_EBULLETS = 260;
+  if (G.ebullets.length > MAX_EBULLETS) {
+    G.ebullets.splice(0, G.ebullets.length - MAX_EBULLETS);
+  }
 }
 
 function detonateMissile(G, m) {

@@ -12,11 +12,19 @@ to ride a multiplier chain to ×250, and every second wave draft one of
 three stacking upgrades from a pool of twelve. Thirteen enemy species —
 including the crystal **Shatterer** that bursts into needle shards and
 the railgun **Lancer** that paints a sight-line before firing — mid-wave
-events (geom rain and gravity wells), and a three-phase VORTEX CORE
-MK-III boss every fifth wave. Enemy fire that shaves past your ship
-without hitting pays a **graze** bonus — score and chain for flying
-the brave line through bullet curtains. Draft a build. Chain the
-geoms. Shatter the Core.
+events (geom rain and gravity wells), ambush rings that close around
+your ship twice a wave, and a three-phase VORTEX CORE MK-III boss
+every fifth wave. The pressure never sleeps: a thinning arena pulls
+fresh formations in immediately, and the last stragglers of a wave
+hunt faster instead of wandering. Enemy fire that shaves past your
+ship without hitting pays a **graze** bonus — score and chain for
+flying the brave line through bullet curtains, with diminishing
+chain returns so geoms stay the chain's primary fuel. Every HUD
+cluster is labelled in words (lives, shield state, build tiles with
+short codes, bombs and dash with their keys), enemy hulls and orbs
+carry dark outlines over the particle layer, and every ranged
+attack telegraphs before it fires — dense waves stay readable.
+Draft a build. Chain the geoms. Shatter the Core.
 
 ## How to play
 
@@ -37,7 +45,10 @@ weapon back to the twin cannon — but drafted upgrades are permanent.
 Skimming close past enemy orbs and railgun bolts without touching
 them **grazes**: each near miss pays bonus score (× your multiplier)
 and feeds the chain, once per projectile — the game-over screen
-counts your grazes.
+counts your grazes. Grazing runs hot, though: repeated near misses
+in quick succession feed the chain less and refresh its timer less
+(you can hear the tick flatten), so brave lines pay best woven
+through geom routes, not parked inside a curtain.
 
 ## The draft
 
@@ -62,29 +73,46 @@ game-over screen recaps the final build.
 
 ## Enemies
 
-- **Chaser** — flies straight at you.
-- **Weaver** — approaches in a wide sine weave.
-- **Shooter** — keeps its distance and fires three-orb bursts.
-- **Splitter** — breaks into three fast minis when destroyed.
-- **Dasher** — telegraphs with a dashed line, then lunges.
-- **Orbiter** — spirals inward around you.
-- **Carrier** — a slow mothership that sheds minis as it drifts.
-- **Snake** — a follow-the-leader chain destroyed segment by segment.
+- **Chaser** — flies straight at you; from wave 5 some strafe-weave
+  across your firing lane instead of riding it.
+- **Weaver** — approaches in a wide sine weave, surging faster at
+  each sway extreme.
+- **Shooter** — keeps its distance; a contracting ring telegraphs
+  each volley, alternating aimed three-orb bursts with five-orb fans.
+- **Splitter** — breaks into three fast minis when destroyed; below
+  half hull its seam glows and it grinds in faster.
+- **Dasher** — telegraphs with a dashed line, then lunges; late
+  waves chain a second lunge off the first.
+- **Orbiter** — spirals inward around you and pulses a telegraphed
+  four-orb ring every few seconds.
+- **Carrier** — a slow mothership that sheds minis as it drifts;
+  late waves every third launch is a shooter escort.
+- **Snake** — a follow-the-leader chain destroyed segment by segment;
+  the head spits telegraphed orbs.
 - **Gravity Mine** — bends your path, the particles and the grid itself,
-  then detonates into a ring of orbs.
+  then detonates into a ring of orbs. Loiter close and it cooks off
+  early — baiting one is a skill move, and the blast still pays.
 - **Shatterer** (wave 4+) — a hulking lime crystal that cracks visibly
-  as it takes damage, then bursts into five needle-fast shards.
-- **Shard** — the shatterer's sliver: erratic zigzag, very fast, fragile.
+  as it takes damage, sloughs live shards when nearly dead, then
+  bursts into five needle-fast shards.
+- **Shard** — the shatterer's sliver: erratic zigzag with one
+  mid-flight kink, very fast, fragile.
 - **Lancer** (wave 4+) — stalks at railgun range, paints a red
-  sight-line on you for 0.65s, then fires a near-instant bolt. Break
-  the lock with a dash. Edge arrows flag lancers aiming from afar.
+  sight-line on you for 0.65s, then fires a near-instant bolt
+  (a double-tap from wave 10). Break the lock with a dash. Edge
+  arrows flag lancers aiming from afar.
 - **VORTEX CORE MK-III** (boss, every 5 waves) — radial bursts and
   spawns, then three-arm spirals with aimed spreads, then four-arm
   spirals, gap rings and dasher escorts. Its death rains 46 geoms and
   opens a bonus draft.
 
 Waves arrive in formations — rings, walls, spirals, pincers, rain — and
-escalate in count, speed and mixture. Mid-wave events punctuate the run:
+escalate in count, speed and mixture. A pressure floor keeps the arena
+populated between formations, ambush rings of fast hunters close around
+your ship at the wave's third and two-thirds marks, and surviving
+stragglers speed up once the wave's budget is spent, so there is no
+quiet scavenger hunt at the end of a wave. Mid-wave events punctuate
+the run:
 **GEOM RUSH** (waves 4, 9, 14…) rains geoms with double chain gain and
 a frozen decay timer; **VORTEX SURGE** (waves 7, 12, 17…) opens a
 gravity well that knots hostiles and geoms into a swirling target.

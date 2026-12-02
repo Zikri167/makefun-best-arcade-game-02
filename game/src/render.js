@@ -186,6 +186,21 @@ export function drawShooter(ctx, e) {
   ctx.lineWidth = 3;
   ctx.stroke();
   neonRing(ctx, e.x, e.y, e.radius * 0.34, '#fff3d6', 1.4, true);
+  // Charge telegraph: a ring contracts onto the turret over the
+  // 0.32 s wind-up and the muzzle whitens, so the volley (aimed
+  // burst or fan) is announced before the first orb exists.
+  if (e.chargeT > 0) {
+    const t = 1 - e.chargeT / 0.32;
+    ctx.save();
+    ctx.globalAlpha = 0.35 + t * 0.6;
+    neonRing(ctx, e.x, e.y, e.radius * (2.1 - t * 1.1), '#ffe9c4', 1.6, false);
+    ctx.globalAlpha = 0.5 + t * 0.5;
+    ctx.beginPath();
+    ctx.arc(bx, by, 3 + t * 3, 0, TAU);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.restore();
+  }
 }
 
 export function drawSplitter(ctx, e) {
@@ -194,8 +209,11 @@ export function drawSplitter(ctx, e) {
   ctx.save();
   ctx.translate(e.x, e.y);
   ctx.rotate(e.spin);
-  ctx.strokeStyle = e.color;
-  ctx.lineWidth = 1.4;
+  // Below half hull the seam strains white-hot: the enrage (and
+  // the speed that comes with it) is visible before it arrives.
+  const enraged = e.hp < e.maxHp * 0.5;
+  ctx.strokeStyle = enraged ? '#ffffff' : e.color;
+  ctx.lineWidth = enraged ? 2.2 : 1.4;
   ctx.beginPath();
   ctx.moveTo(-e.radius * 0.6, 0); ctx.lineTo(e.radius * 0.6, 0);
   ctx.moveTo(0, -e.radius * 0.6); ctx.lineTo(0, e.radius * 0.6);
@@ -235,6 +253,23 @@ export function drawOrbiter(ctx, e) {
     ctx.fillStyle = e.color;
     ctx.fill();
   }
+  // Pulse telegraph: four diagonal ticks brighten as the ring
+  // charges, marking exactly where the orbs will leave.
+  if (e.chargeT > 0) {
+    const t = 1 - e.chargeT / 0.3;
+    ctx.save();
+    ctx.globalAlpha = 0.3 + t * 0.7;
+    ctx.strokeStyle = '#e9d5ff';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 4; i++) {
+      const a = e.spin + (i / 4) * TAU + Math.PI / 4;
+      ctx.beginPath();
+      ctx.moveTo(e.x + Math.cos(a) * e.radius * 1.05, e.y + Math.sin(a) * e.radius * 1.05);
+      ctx.lineTo(e.x + Math.cos(a) * e.radius * (1.05 + t * 0.55), e.y + Math.sin(a) * e.radius * (1.05 + t * 0.55));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 }
 
 export function drawCarrier(ctx, e) {
@@ -255,6 +290,14 @@ export function drawSnakeSegment(ctx, e, isHead) {
   if (isHead) {
     neonPoly(ctx, e.x, e.y, e.radius, e.angle, [[0, 1.3], [2.3, 0.75], [Math.PI, 0.5], [-2.3, 0.75]], e.color, 0.22, 2.2);
     neonRing(ctx, e.x, e.y, e.radius * 0.3, '#ffffff', 1.2, true);
+    // Jaw charge: the head's ring swells white before it spits.
+    if (e.chargeT > 0) {
+      const t = 1 - e.chargeT / 0.3;
+      ctx.save();
+      ctx.globalAlpha = 0.4 + t * 0.6;
+      neonRing(ctx, e.x, e.y, e.radius * (0.5 + t * 0.5), '#ccfbf1', 1.8, false);
+      ctx.restore();
+    }
   } else {
     neonRing(ctx, e.x, e.y, e.radius * 0.8, e.color, 2, false);
     neonRing(ctx, e.x, e.y, e.radius * 0.36, e.color, 1.2, true);
@@ -271,6 +314,20 @@ export function drawMine(ctx, e, time) {
   neonRing(ctx, e.x, e.y, e.radius * 2.1, e.color, 1, false);
   ctx.restore();
   neonRing(ctx, e.x, e.y, e.radius * 0.34, '#f3e8ff', 1.4, true);
+  // Baited and cooking: the core strobes white-red at a rate that
+  // climbs with the arming, a plain "leave now" signal.
+  if (e.hot) {
+    const strobe = Math.floor(time * (8 + e.arm * 14)) % 2 === 0;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = strobe ? 0.95 : 0.25;
+    neonRing(ctx, e.x, e.y, e.radius * 1.35, '#ff3860', 2.4, false);
+    ctx.beginPath();
+    ctx.arc(e.x, e.y, e.radius * 0.3, 0, TAU);
+    ctx.fillStyle = strobe ? '#ffffff' : '#ff3860';
+    ctx.fill();
+    ctx.restore();
+  }
 }
 
 export function drawMini(ctx, e) {
@@ -374,11 +431,20 @@ export function drawPlayerBullet(ctx, b) {
 
 export function drawEnemyBullet(ctx, b, time) {
   // Lancer bolts are elongated white-hot streaks, unmistakable next
-  // to the round pulsing orbs everything else fires.
+  // to the round pulsing orbs everything else fires. Both kinds
+  // carry a dark under-stroke first: enemy fire must stay legible
+  // over explosion bloom, so the hazard edge is drawn in normal
+  // blending before any additive glow touches it.
   if (b.bolt) {
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(16,2,12,0.85)';
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.moveTo(b.x - b.vx * 0.045, b.y - b.vy * 0.045);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    ctx.globalCompositeOperation = 'lighter';
     ctx.strokeStyle = 'rgba(255,56,96,0.5)';
     ctx.lineWidth = 7;
     ctx.beginPath();
@@ -394,9 +460,17 @@ export function drawEnemyBullet(ctx, b, time) {
     ctx.restore();
     return;
   }
-  // Enemy orbs pulse so they read as hazards.
+  // Enemy orbs pulse so they read as hazards: dark rim, coloured
+  // body, white core — three value steps that survive any backdrop.
   const r = b.radius * (1 + 0.18 * Math.sin(time * 14 + b.seed));
   ctx.save();
+  ctx.beginPath();
+  ctx.arc(b.x, b.y, r + 2, 0, TAU);
+  ctx.fillStyle = 'rgba(10,2,14,0.8)';
+  ctx.fill();
+  ctx.strokeStyle = b.color;
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
   ctx.globalCompositeOperation = 'lighter';
   const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, r * 2.2);
   g.addColorStop(0, 'rgba(255,255,255,0.95)');
@@ -405,6 +479,11 @@ export function drawEnemyBullet(ctx, b, time) {
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(b.x, b.y, r * 2.2, 0, TAU);
+  ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.beginPath();
+  ctx.arc(b.x, b.y, Math.max(1.6, r * 0.42), 0, TAU);
+  ctx.fillStyle = '#ffffff';
   ctx.fill();
   ctx.restore();
 }

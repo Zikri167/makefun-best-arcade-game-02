@@ -11,8 +11,9 @@
 // This module owns the central game state object (G) that every
 // system reads and writes, resolves input into control intents,
 // runs the simulation at a fixed 60 Hz, and draws the layered
-// frame: grid, pickups, enemies, boss, projectiles, ship,
-// particles, HUD, draft cards and screen overlays.
+// frame: grid, decorative particles, pickups, enemies, boss,
+// projectiles, ship, lightning + score text, HUD, draft cards
+// and screen overlays — hazards always above the fireworks.
 
 import { Rng, seedFromString } from './rng.js';
 import { ARENA_W, ARENA_H, clamp, dist, angleTo } from './vec.js';
@@ -77,6 +78,8 @@ const G = {
   chain: 0,
   chainTimer: 0,
   chainDecay: 0,
+  grazeHeat: 0,          // graze diminishing-returns heat (graze.js)
+  tailHunt: false,       // director: stragglers converge faster
   multiplier: 1,
   maxMultiplier: 1,
   kills: 0,
@@ -146,6 +149,8 @@ G.startRun = function startRun() {
   G.chain = 0;
   G.chainTimer = 0;
   G.chainDecay = 0;
+  G.grazeHeat = 0;
+  G.tailHunt = false;
   G.multiplier = 1;
   G.maxMultiplier = 1;
   G.kills = 0;
@@ -403,7 +408,7 @@ function simulatePlaying(dt, control) {
   resolveCollisions();
   // Near-miss payouts run after hits are resolved: a projectile
   // that struck the ship is already gone and cannot also graze.
-  updateGrazeDetection(G);
+  updateGrazeDetection(G, dt);
   updateGeoms(G, dt);
   updatePowerups(G, dt);
   G.particles.update(dt);
@@ -422,7 +427,7 @@ function simulatePlaying(dt, control) {
         }
       }
     } else if (!isBossWave(G.wave) && G.director.isCleared(G)) {
-      G.nextWaveTimer = 1.4;
+      G.nextWaveTimer = 1.1;
       G.pendingDraft = draftDueAfterWave(G.wave, false);
       G.bannerText = 'WAVE CLEAR!';
       G.bannerColor = '#5dff7a';
@@ -456,7 +461,7 @@ G.simulate = function simulate(dt, control) {
       updateWeapons(G, dt, control.firing);
       updateEnemies(G, dt);
       resolveCollisions();
-      updateGrazeDetection(G);
+      updateGrazeDetection(G, dt);
       updateGeoms(G, dt);
       updatePowerups(G, dt);
       G.particles.update(dt);
@@ -576,13 +581,17 @@ function render() {
   ctx.save();
   ctx.translate(shakeX, shakeY);
   G.grid.draw(ctx, shakeX, shakeY);
+  // Decorative particles draw UNDER the entities: at full density
+  // explosion bloom must never wash out a hull silhouette or an
+  // enemy orb. Only lightning and score text (drawOver) sit above.
+  G.particles.drawUnder(ctx);
   drawGeoms(G, ctx);
   drawPowerups(G, ctx);
   drawEnemies(G, ctx);
   drawBoss(G, ctx);
   drawWeapons(G, ctx);
   if (G.state !== 'title') drawPlayer(G, ctx);
-  G.particles.draw(ctx);
+  G.particles.drawOver(ctx);
   ctx.restore();
 
   if (G.state === 'playing' || G.state === 'warning' || G.state === 'paused' || G.state === 'draft') {
